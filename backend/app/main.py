@@ -16,10 +16,12 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Relaxed CORS (default): any origin, no credentials — matches this API (no cookie auth).
+_origins = settings.cors_allow_origins_effective()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
+    allow_origins=_origins,
+    allow_credentials=settings.CORS_CREDENTIALS and "*" not in _origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
