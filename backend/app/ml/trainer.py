@@ -11,7 +11,7 @@ from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, train_test
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
-from app.config import resolve_dataset_file_path, settings
+from app.config import BACKEND_ROOT, resolve_dataset_file_path, settings
 from app.ml.evaluator import evaluate_model
 from app.ml.preprocessing import (
     build_preprocessing_pipeline,
@@ -119,32 +119,61 @@ def run_training(dataset_version, hyperparameters: dict, model_type: str = "xgbo
 
     training_duration = round(time.time() - start_time, 2)
 
-    # --- MLflow logging ---
+    # --- MLflow logging (remote server optional; fall back to local file store) ---
     mlflow_run_id = None
     mlflow_experiment_id = None
-    try:
-        mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
-        experiment_name = f"churn-{dataset_version.name}"
-        mlflow.set_experiment(experiment_name)
+    primary_uri = settings.MLFLOW_TRACKING_URI.strip()
+    local_dir = BACKEND_ROOT / "data" / "mlruns"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    uris_to_try = [primary_uri]
+    if primary_uri.startswith("http://") or primary_uri.startswith("https://"):
+        uris_to_try.append(str(local_dir))
 
-        with mlflow.start_run() as run:
-            mlflow.log_params(params)
-            mlflow.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
-            mlflow.log_artifact(artifact_path)
+    last_error: Exception | None = None
+    for idx, uri in enumerate(uris_to_try):
+        try:
+            mlflow.set_tracking_uri(uri)
+            experiment_name = f"churn-{dataset_version.name}"
+            mlflow.set_experiment(experiment_name)
 
-            importance_df = pd.DataFrame(
-                list(feature_importance.items()), columns=["feature", "importance"]
-            ).sort_values("importance", ascending=False)
-            importance_path = artifact_dir / f"{run_uuid}_feature_importance.csv"
-            importance_df.to_csv(importance_path, index=False)
-            mlflow.log_artifact(str(importance_path))
+            with mlflow.start_run() as run:
+                mlflow.log_params(params)
+                mlflow.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
+                mlflow.log_artifact(artifact_path)
 
-            mlflow_run_id = run.info.run_id
-            mlflow_experiment_id = run.info.experiment_id
+                importance_df = pd.DataFrame(
+                    list(feature_importance.items()), columns=["feature", "importance"]
+                ).sort_values("importance", ascending=False)
+                importance_path = artifact_dir / f"{run_uuid}_feature_importance.csv"
+                importance_df.to_csv(importance_path, index=False)
+                mlflow.log_artifact(str(importance_path))
 
-            logger.info("MLflow run logged: %s", mlflow_run_id)
-    except Exception:
-        logger.warning("MLflow logging failed – training results are still valid", exc_info=True)
+                mlflow_run_id = run.info.run_id
+                mlflow_experiment_id = run.info.experiment_id
+
+            if idx > 0:
+                logger.info(
+                    "MLflow run logged to local store %s (run_id=%s); start a server on %s for the UI",
+                    uri,
+                    mlflow_run_id,
+                    primary_uri,
+                )
+            else:
+                logger.info("MLflow run logged: %s", mlflow_run_id)
+            break
+        except Exception as exc:
+            last_error = exc
+            if idx == 0 and len(uris_to_try) > 1:
+                logger.info(
+                    "MLflow server at %s not reachable — using local file store under %s",
+                    primary_uri,
+                    local_dir,
+                )
+            elif idx == len(uris_to_try) - 1:
+                logger.warning(
+                    "MLflow logging failed — training results are still valid. Last error: %s",
+                    last_error,
+                )
 
     return {
         "metrics": metrics,
