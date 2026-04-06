@@ -1,5 +1,18 @@
+from pathlib import Path
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/ directory (parent of app/) — used so data paths work no matter the process cwd
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_dataset_file_path(file_path: str) -> str:
+    """Resolve CSV path from DB; legacy rows may store paths relative to backend/."""
+    p = Path(file_path)
+    if p.is_absolute():
+        return str(p)
+    return str((BACKEND_ROOT / p).resolve())
 
 
 class Settings(BaseSettings):
@@ -30,6 +43,14 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [s.strip() for s in v.split(",") if s.strip()]
         return v
+
+    @field_validator("UPLOAD_DIR", "MODEL_ARTIFACT_DIR", mode="after")
+    @classmethod
+    def absolute_data_dirs(cls, v: str) -> str:
+        p = Path(v)
+        if p.is_absolute():
+            return str(p.resolve())
+        return str((BACKEND_ROOT / p).resolve())
 
     def cors_allow_origins_effective(self) -> list[str]:
         if self.CORS_RELAXED:

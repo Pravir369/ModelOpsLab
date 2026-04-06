@@ -453,6 +453,12 @@ function ExperimentsContent() {
             )}
           </div>
 
+          {expandedRun.status === 'failed' && expandedRun.notes && (
+            <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200 whitespace-pre-wrap font-mono">
+              {expandedRun.notes}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <h4 className="text-sm font-semibold text-slate-400 mb-3">Metrics</h4>

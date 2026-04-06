@@ -1,7 +1,10 @@
+import logging
 import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.models.dataset import DatasetVersion
 from app.models.training_run import TrainingRun
@@ -71,6 +74,7 @@ def start_training(
         run.completed_at = datetime.now(timezone.utc)
 
     except Exception as exc:
+        logger.exception("Training run %s failed", run.id)
         run.status = "failed"
         run.notes = (run.notes or "") + f"\nError: {exc}"
 

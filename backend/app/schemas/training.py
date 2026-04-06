@@ -24,6 +24,7 @@ class TrainingRunResponse(BaseModel):
     metrics: dict
     feature_importance: dict | None = None
     training_duration_seconds: float | None = None
+    notes: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
 
@@ -35,8 +36,11 @@ class TrainingRunListItem(BaseModel):
     dataset_version_id: UUID
     status: str
     model_type: str
+    hyperparameters: dict = {}
     metrics: dict
     training_duration_seconds: float | None = None
+    notes: str | None = None
+    feature_importance: dict | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -11,7 +11,7 @@ from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, train_test
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
-from app.config import settings
+from app.config import resolve_dataset_file_path, settings
 from app.ml.evaluator import evaluate_model
 from app.ml.preprocessing import (
     build_preprocessing_pipeline,
@@ -20,6 +20,30 @@ from app.ml.preprocessing import (
 )
 
 logger = logging.getLogger(__name__)
+
+def _coerce_xgb_hyperparameters(hyperparameters: dict) -> dict:
+    """JSON may send numbers as strings; XGBoost expects numeric types."""
+    out = dict(hyperparameters)
+    int_keys = {"n_estimators", "max_depth", "random_state"}
+    float_keys = {
+        "learning_rate",
+        "subsample",
+        "colsample_bytree",
+        "colsample_bylevel",
+        "reg_alpha",
+        "reg_lambda",
+        "gamma",
+        "min_child_weight",
+        "scale_pos_weight",
+    }
+    for k in int_keys:
+        if k in out and isinstance(out[k], str):
+            out[k] = int(float(out[k]))
+    for k in float_keys:
+        if k in out and isinstance(out[k], str):
+            out[k] = float(out[k])
+    return out
+
 
 DEFAULT_HYPERPARAMS = {
     "n_estimators": 200,
@@ -37,8 +61,9 @@ def run_training(dataset_version, hyperparameters: dict, model_type: str = "xgbo
     start_time = time.time()
     run_uuid = uuid.uuid4().hex[:12]
 
-    # --- Load data ---
-    df = pd.read_csv(dataset_version.file_path)
+    # --- Load data (path may be relative to backend/ in DB) ---
+    csv_path = resolve_dataset_file_path(dataset_version.file_path)
+    df = pd.read_csv(csv_path)
     target_col = dataset_version.target_column or "Churn"
 
     X, y = preprocess_dataframe(df, target_col=target_col)
@@ -53,7 +78,7 @@ def run_training(dataset_version, hyperparameters: dict, model_type: str = "xgbo
     )
 
     # --- Merge hyperparams with defaults ---
-    params = {**DEFAULT_HYPERPARAMS, **hyperparameters}
+    params = {**DEFAULT_HYPERPARAMS, **_coerce_xgb_hyperparameters(hyperparameters)}
 
     # Auto-compute scale_pos_weight from class imbalance if not explicitly set
     if "scale_pos_weight" not in params:
@@ -139,7 +164,7 @@ def run_training_with_search(
     search_iterations: int,
     model_type: str = "xgboost",
 ) -> dict:
-    df = pd.read_csv(dataset_version.file_path)
+    df = pd.read_csv(resolve_dataset_file_path(dataset_version.file_path))
     target_col = dataset_version.target_column or "Churn"
 
     X, y = preprocess_dataframe(df, target_col=target_col)

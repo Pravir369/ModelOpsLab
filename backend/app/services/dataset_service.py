@@ -5,7 +5,7 @@ import uuid
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import resolve_dataset_file_path, settings
 from app.models.dataset import DatasetVersion
 
 UPLOAD_DIR = settings.UPLOAD_DIR
@@ -96,8 +96,9 @@ def delete_dataset(db: Session, dataset_id: uuid.UUID) -> bool:
     dataset = db.query(DatasetVersion).filter(DatasetVersion.id == dataset_id).first()
     if not dataset:
         return False
-    if os.path.exists(dataset.file_path):
-        os.remove(dataset.file_path)
+    path = resolve_dataset_file_path(dataset.file_path)
+    if os.path.exists(path):
+        os.remove(path)
     db.delete(dataset)
     db.commit()
     return True

@@ -59,6 +59,7 @@ export interface TrainingRun {
   metrics: Record<string, number>;
   feature_importance: Record<string, number> | null;
   training_duration_seconds: number | null;
+  notes?: string | null;
   created_at: string;
   completed_at: string | null;
 }
