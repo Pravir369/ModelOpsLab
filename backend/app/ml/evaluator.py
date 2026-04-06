@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -7,10 +8,13 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from app.ml.pipeline_predict import pipeline_predict_proba
+
 
 def evaluate_model(pipeline, X_test: np.ndarray, y_test: np.ndarray) -> dict:
-    y_pred = pipeline.predict(X_test)
-    y_proba = pipeline.predict_proba(X_test)[:, 1]
+    X_df = X_test if isinstance(X_test, pd.DataFrame) else pd.DataFrame(X_test)
+    y_pred, proba_full = pipeline_predict_proba(pipeline, X_df)
+    y_proba = proba_full[:, 1]
 
     report = classification_report(y_test, y_pred, output_dict=True)
     churn_metrics = report["1"]

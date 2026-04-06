@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.ml.pipeline_predict import pipeline_predict_proba
 from app.models.model_registry import RegisteredModel
 from app.models.prediction_log import PredictionLog
 
@@ -70,7 +71,8 @@ def generate_synthetic_predictions(db: Session, count: int = 200) -> None:
         row = _random_customer_row()
         input_df = pd.DataFrame([row])
 
-        proba = pipeline.predict_proba(input_df)[0]
+        _, proba_full = pipeline_predict_proba(pipeline, input_df)
+        proba = proba_full[0]
         prediction = int(np.argmax(proba))
         probability = float(proba[1])
 

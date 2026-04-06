@@ -29,7 +29,6 @@ def _trained_pipeline(sample_csv_bytes):
                     max_depth=3,
                     random_state=42,
                     eval_metric="logloss",
-                    use_label_encoder=False,
                 ),
             ),
         ]

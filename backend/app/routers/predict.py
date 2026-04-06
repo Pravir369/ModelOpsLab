@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.ml.pipeline_predict import pipeline_predict_proba
 from app.models.model_registry import RegisteredModel
 from app.models.prediction_log import PredictionLog
 from app.schemas.prediction import (
@@ -50,8 +51,9 @@ def _predict_single(
     start = time.perf_counter()
 
     df = preprocess_single_input(input_data)
-    prediction = int(sklearn_model.predict(df)[0])
-    probability = float(sklearn_model.predict_proba(df)[0][1])
+    y_pred, proba = pipeline_predict_proba(sklearn_model, df)
+    prediction = int(y_pred[0])
+    probability = float(proba[0][1])
 
     latency_ms = (time.perf_counter() - start) * 1000
 
