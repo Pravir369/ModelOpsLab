@@ -1,8 +1,10 @@
 import logging
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.database import SessionLocal, init_db
@@ -40,6 +42,22 @@ app.include_router(training.router, prefix="/api/training", tags=["Training"])
 app.include_router(registry.router, prefix="/api/registry", tags=["Model Registry"])
 app.include_router(predict.router, prefix="/api/predict", tags=["Predictions"])
 app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitoring"])
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable_handler(request: Request, exc: OperationalError):
+    """Postgres down or wrong credentials — return 503 instead of opaque 500."""
+    logger.warning("Database operational error on %s: %s", request.url.path, exc)
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                "Cannot reach PostgreSQL. Start the database (e.g. "
+                "`docker start mol-postgres` or `make docker`) and ensure "
+                "`DATABASE_URL` in backend/.env matches your container."
+            ),
+        },
+    )
 
 
 @app.on_event("startup")

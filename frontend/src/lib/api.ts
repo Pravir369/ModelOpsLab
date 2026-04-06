@@ -1,5 +1,20 @@
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
+function formatApiError(status: number, body: string): string {
+  try {
+    const j = JSON.parse(body) as { detail?: string | Array<{ msg?: string }> };
+    if (typeof j.detail === 'string') {
+      return j.detail;
+    }
+    if (Array.isArray(j.detail)) {
+      return j.detail.map((e) => e.msg ?? JSON.stringify(e)).join('; ');
+    }
+  } catch {
+    /* not JSON */
+  }
+  return body || 'Unknown error';
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${BASE_URL}${path}`;
   const res = await fetch(url, {
@@ -12,7 +27,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const errorBody = await res.text().catch(() => 'Unknown error');
-    throw new Error(`API Error ${res.status}: ${errorBody}`);
+    const message = formatApiError(res.status, errorBody);
+    throw new Error(res.status === 503 ? message : `API Error ${res.status}: ${message}`);
   }
 
   return res.json();
@@ -27,7 +43,8 @@ async function requestFormData<T>(path: string, formData: FormData): Promise<T> 
 
   if (!res.ok) {
     const errorBody = await res.text().catch(() => 'Unknown error');
-    throw new Error(`API Error ${res.status}: ${errorBody}`);
+    const message = formatApiError(res.status, errorBody);
+    throw new Error(res.status === 503 ? message : `API Error ${res.status}: ${message}`);
   }
 
   return res.json();
