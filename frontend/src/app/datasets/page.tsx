@@ -2,7 +2,15 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
-import { Upload, Database, ChevronDown, ChevronRight, FileSpreadsheet, AlertCircle, FlaskConical } from 'lucide-react';
+import {
+  Upload,
+  Database,
+  ChevronDown,
+  ChevronRight,
+  FileSpreadsheet,
+  AlertCircle,
+  FlaskConical,
+} from 'lucide-react';
 import { DataTable, Column } from '@/components/DataTable';
 import { useToast } from '@/components/ToastProvider';
 import {
@@ -157,17 +165,47 @@ export default function DatasetsPage() {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={datasets}
-        loading={loading}
-        emptyMessage="No datasets uploaded yet. Upload a CSV file to get started."
-        onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
-      />
+      {loading ? (
+        <DataTable
+          columns={columns}
+          data={datasets}
+          loading={loading}
+          onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
+        />
+      ) : datasets.length === 0 ? (
+        <div className="card flex flex-col items-center justify-center py-20 px-6 text-center">
+          <div className="relative mb-6">
+            <div className="absolute inset-0 bg-gradient-to-br from-blue-500/20 to-cyan-400/10 rounded-full blur-2xl scale-150" />
+            <div className="relative flex h-24 w-24 items-center justify-center rounded-2xl bg-slate-800/80 border border-slate-700/80">
+              <Upload className="w-12 h-12 text-blue-400" />
+            </div>
+          </div>
+          <h2 className="text-lg font-semibold text-white">Upload your first dataset</h2>
+          <p className="text-sm text-slate-400 mt-2 max-w-md">
+            Start by uploading a CSV file with customer data. We support the Telco Customer Churn format.
+          </p>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="btn-primary mt-8"
+          >
+            <Upload className="w-4 h-4" />
+            {uploading ? 'Uploading…' : 'Upload CSV'}
+          </button>
+          <p className="text-xs text-slate-500 mt-4">Supported format: CSV with headers</p>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={datasets}
+          loading={false}
+          onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
+        />
+      )}
 
       {expandedDataset && (
         <div className="card space-y-6 animate-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-2 text-white">
               <Database className="w-5 h-5 text-blue-400" />
@@ -178,14 +216,6 @@ export default function DatasetsPage() {
             <Link
               href={`/experiments?dataset=${expandedDataset.id}`}
               className="btn-success text-sm"
-            >
-              <FlaskConical className="w-4 h-4" />
-              Train on this dataset &rarr;
-            </Link>
-          </div>
-            <Link
-              href={`/experiments?dataset=${expandedDataset.id}`}
-              className="btn-primary text-sm"
             >
               <FlaskConical className="w-4 h-4" />
               Train on this dataset &rarr;

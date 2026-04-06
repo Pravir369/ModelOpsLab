@@ -8,14 +8,9 @@ import {
   Clock,
   Users,
   AlertCircle,
-  Sparkles,
-  Check,
-  Database,
-  FlaskConical,
-  Box,
-  ArrowRight,
   Rocket,
-  Terminal,
+  CheckCircle2,
+  Circle,
 } from 'lucide-react';
 import { MetricCard, MetricCardSkeleton } from '@/components/MetricCard';
 import { AreaChartCard, BarChartCard } from '@/components/Chart';
@@ -92,98 +87,21 @@ export default function DashboardPage() {
         dashboard.churn_rate_trend.length
       : null;
 
-  const showEmptyState = !loading && health && !health.production_model;
+  const hasProductionModel = Boolean(health?.production_model);
+  const hasPredictions =
+    (health?.total_predictions ?? 0) > 0 || predictions.length > 0;
+  const showGettingStarted =
+    !loading && !hasProductionModel && !hasPredictions;
 
-  if (showEmptyState) {
-    const steps = [
-      {
-        num: 1,
-        title: 'Upload a dataset',
-        description: 'Start by uploading a CSV with customer data for churn prediction.',
-        icon: Database,
-        href: '/datasets',
-        btnLabel: 'Go to Datasets',
-        color: 'text-blue-400',
-        bg: 'bg-blue-500/15 border-blue-500/25',
-      },
-      {
-        num: 2,
-        title: 'Train a model',
-        description: 'Run an experiment to train a churn prediction model on your data.',
-        icon: FlaskConical,
-        href: '/experiments',
-        btnLabel: 'Go to Experiments',
-        color: 'text-cyan-400',
-        bg: 'bg-cyan-500/15 border-cyan-500/25',
-      },
-      {
-        num: 3,
-        title: 'Promote to production',
-        description: 'Register and promote your best model to start serving predictions.',
-        icon: Box,
-        href: '/registry',
-        btnLabel: 'Go to Registry',
-        color: 'text-emerald-400',
-        bg: 'bg-emerald-500/15 border-emerald-500/25',
-      },
-    ];
+  const hasDatasets = datasetCount > 0;
+  const hasTrainingRuns = trainingRunCount > 0;
 
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-          <p className="text-sm text-slate-400 mt-1">Churn prediction model overview</p>
-        </div>
-
-        <div className="card">
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-cyan-400 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <Rocket className="w-8 h-8 text-white" />
-            </div>
-            <h2 className="text-xl font-bold text-white">Welcome to Model Ops Lab</h2>
-            <p className="text-sm text-slate-400 mt-1">Get started in 3 steps</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            {steps.map((step) => {
-              const Icon = step.icon;
-              return (
-                <div key={step.num} className={`relative p-5 rounded-xl border ${step.bg}`}>
-                  <div className="flex items-center gap-3 mb-3">
-                    <span className={`flex items-center justify-center w-8 h-8 rounded-lg bg-slate-800 text-sm font-bold ${step.color}`}>
-                      {step.num}
-                    </span>
-                    <Icon className={`w-5 h-5 ${step.color}`} />
-                  </div>
-                  <h3 className="text-sm font-semibold text-white mb-1">{step.title}</h3>
-                  <p className="text-xs text-slate-400 mb-4">{step.description}</p>
-                  <Link
-                    href={step.href}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
-                  >
-                    {step.btnLabel}
-                    <ArrowRight className="w-3 h-3" />
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="bg-slate-800/60 border border-slate-700/50 rounded-lg p-4 flex items-start gap-3">
-            <Terminal className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-sm text-slate-300">
-                Or bootstrap sample data with the seed script:
-              </p>
-              <code className="text-xs font-mono text-blue-400 mt-1 block">
-                python -m seed.seed_data
-              </code>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const steps = [
+    { done: hasDatasets, label: 'Upload a dataset', href: '/datasets' },
+    { done: hasTrainingRuns, label: 'Train a model', href: '/experiments' },
+    { done: hasProductionModel, label: 'Promote to production', href: '/registry' },
+    { done: hasPredictions, label: 'Monitor performance', href: '/monitoring' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -191,6 +109,46 @@ export default function DashboardPage() {
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
         <p className="text-sm text-slate-400 mt-1">Churn prediction model overview</p>
       </div>
+
+      {showGettingStarted && (
+        <div className="rounded-xl p-px bg-gradient-to-br from-blue-500/50 via-cyan-500/35 to-violet-500/40 shadow-lg shadow-blue-900/20">
+          <div className="rounded-[11px] bg-slate-900 border border-slate-800/80 p-6 sm:p-8">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-6">
+              <div className="flex-shrink-0 mx-auto sm:mx-0">
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600/30 to-cyan-500/20 ring-1 ring-blue-500/30">
+                  <Rocket className="h-8 w-8 text-cyan-400" />
+                </div>
+              </div>
+              <div className="flex-1 min-w-0 text-center sm:text-left">
+                <h2 className="text-lg font-semibold text-white">Welcome to Model Ops Lab</h2>
+                <p className="text-sm text-slate-400 mt-1 max-w-xl">
+                  Follow these steps to go from raw data to monitored production predictions.
+                </p>
+                <ol className="mt-6 space-y-3 text-left max-w-md mx-auto sm:mx-0">
+                  {steps.map((step, i) => (
+                    <li key={step.href} className="flex items-start gap-3">
+                      {step.done ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" />
+                      )}
+                      <span className="text-sm text-slate-300">
+                        <span className="text-slate-500 font-mono text-xs mr-2">{i + 1}.</span>
+                        <Link
+                          href={step.href}
+                          className="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
+                        >
+                          {step.label}
+                        </Link>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {loading ? (
