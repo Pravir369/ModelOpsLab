@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import {
   Activity,
@@ -15,13 +16,16 @@ import { BarChartCard, LineChartCard } from '@/components/Chart';
 import {
   fetchMonitoringDashboard,
   fetchDriftReports,
+  fetchHealth,
   type MonitoringDashboard,
   type DriftReport,
+  type HealthStatus,
 } from '@/lib/api';
 
 export default function MonitoringPage() {
   const [dashboard, setDashboard] = useState<MonitoringDashboard | null>(null);
   const [drift, setDrift] = useState<DriftReport[]>([]);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -30,13 +34,15 @@ export default function MonitoringPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [dashData, driftData] = await Promise.allSettled([
+      const [dashData, driftData, healthData] = await Promise.allSettled([
         fetchMonitoringDashboard(),
         fetchDriftReports(),
+        fetchHealth(),
       ]);
 
       if (dashData.status === 'fulfilled') setDashboard(dashData.value);
       if (driftData.status === 'fulfilled') setDrift(driftData.value);
+      if (healthData.status === 'fulfilled') setHealth(healthData.value);
 
       if (dashData.status === 'rejected') {
         setError('Unable to connect to API server');
@@ -66,6 +72,10 @@ export default function MonitoringPage() {
   }, [autoRefresh, loadData]);
 
   const latency = dashboard?.latency;
+  const hasLatencyData = (latency?.total_requests ?? 0) > 0;
+  const hasDriftData = drift.length > 0;
+  const showMonitoringEmpty = !loading && !hasLatencyData && !hasDriftData;
+  const noProductionModel = health != null && !health.production_model;
 
   if (error && !dashboard) {
     return (

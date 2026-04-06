@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { Suspense, useEffect, useState, useCallback } from 'react';
 import {
   Play,
   ChevronDown,
@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -28,6 +29,14 @@ import {
 } from '@/lib/api';
 
 export default function ExperimentsPage() {
+  return (
+    <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500" /></div>}>
+      <ExperimentsContent />
+    </Suspense>
+  );
+}
+
+function ExperimentsContent() {
   const [runs, setRuns] = useState<TrainingRun[]>([]);
   const [datasets, setDatasets] = useState<DatasetVersion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -370,13 +379,53 @@ export default function ExperimentsPage() {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={runs}
-        loading={loading}
-        emptyMessage="No training runs yet. Start your first experiment!"
-        onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
-      />
+      {loading ? (
+        <DataTable
+          columns={columns}
+          data={runs}
+          loading
+          onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
+        />
+      ) : runs.length === 0 ? (
+        <div className="card">
+          <div className="flex flex-col items-center justify-center py-16 sm:py-20 text-center px-6">
+            <div className="relative mb-6">
+              <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/20 to-blue-500/10 rounded-full blur-2xl scale-150" />
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl bg-slate-800/80 border border-slate-700/80">
+                <FlaskConical className="w-10 h-10 text-cyan-400" />
+              </div>
+            </div>
+            <h2 className="text-lg font-semibold text-white">No experiments yet</h2>
+            {datasets.length > 0 ? (
+              <>
+                <p className="mt-2 max-w-md text-sm text-slate-400">
+                  You have datasets ready. Start your first training run!
+                </p>
+                <button type="button" onClick={() => setDialogOpen(true)} className="btn-primary mt-8">
+                  <Play className="w-4 h-4" />
+                  New Training Run
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 max-w-md text-sm text-slate-400">
+                  Upload a dataset first to start training models.
+                </p>
+                <Link href="/datasets" className="mt-8 text-sm font-medium text-blue-400 hover:text-blue-300">
+                  Go to Datasets
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={runs}
+          loading={false}
+          onRowClick={(row) => setExpandedId(expandedId === row.id ? null : row.id)}
+        />
+      )}
 
       {expandedRun && (
         <div className="card space-y-6 animate-in slide-in-from-top-2 duration-200">

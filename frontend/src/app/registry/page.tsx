@@ -11,6 +11,7 @@ import {
   Shield,
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
+import Link from 'next/link';
 import { DataTable, Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useToast } from '@/components/ToastProvider';
@@ -255,34 +256,65 @@ export default function RegistryPage() {
         )}
       </div>
 
-      <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl w-fit">
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`
-              px-4 py-2 text-sm font-medium rounded-lg transition-colors
-              ${activeTab === tab.key
-                ? 'bg-slate-800 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-              }
-            `}
-          >
-            {tab.label}
-            <span className="ml-1.5 text-xs text-slate-500">({tab.count})</span>
-          </button>
-        ))}
-      </div>
+      {loading ? (
+        <DataTable
+          columns={columns}
+          data={models}
+          loading
+          rowClassName={(row) =>
+            row.stage === 'production' ? 'border-l-2 border-l-emerald-500' : ''
+          }
+        />
+      ) : models.length === 0 ? (
+        <div className="card">
+          <div className="flex flex-col items-center justify-center py-16 sm:py-20 text-center px-6">
+            <div className="relative mb-6">
+              <div className="absolute inset-0 bg-gradient-to-br from-violet-500/15 to-blue-500/10 rounded-full blur-2xl scale-150" />
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl bg-slate-800/80 border border-slate-700/80">
+                <Box className="w-10 h-10 text-violet-400" />
+              </div>
+            </div>
+            <h2 className="text-lg font-semibold text-white">No models registered</h2>
+            <p className="mt-2 max-w-md text-sm text-slate-400">
+              Complete a training run in Experiments, then register it here.
+            </p>
+            <Link href="/experiments" className="mt-8 text-sm font-medium text-blue-400 hover:text-blue-300">
+              Go to Experiments
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl w-fit">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`
+                  px-4 py-2 text-sm font-medium rounded-lg transition-colors
+                  ${activeTab === tab.key
+                    ? 'bg-slate-800 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                  }
+                `}
+              >
+                {tab.label}
+                <span className="ml-1.5 text-xs text-slate-500">({tab.count})</span>
+              </button>
+            ))}
+          </div>
 
-      <DataTable
-        columns={columns}
-        data={filteredModels}
-        loading={loading}
-        emptyMessage="No models registered yet"
-        rowClassName={(row) =>
-          row.stage === 'production' ? 'border-l-2 border-l-emerald-500' : ''
-        }
-      />
+          <DataTable
+            columns={columns}
+            data={filteredModels}
+            loading={false}
+            emptyMessage="No models in this stage"
+            rowClassName={(row) =>
+              row.stage === 'production' ? 'border-l-2 border-l-emerald-500' : ''
+            }
+          />
+        </>
+      )}
 
       <Dialog.Root open={promoteDialogOpen} onOpenChange={setPromoteDialogOpen}>
         <Dialog.Portal>
