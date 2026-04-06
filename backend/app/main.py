@@ -1,11 +1,14 @@
+import logging
 import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import init_db
+from app.database import SessionLocal, init_db
 from app.routers import datasets, training, registry, predict, monitoring
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -40,6 +43,14 @@ app.include_router(monitoring.router, prefix="/api/monitoring", tags=["Monitorin
 @app.on_event("startup")
 def on_startup():
     init_db()
+
+    from app.auto_seed import auto_seed_if_empty
+
+    db = SessionLocal()
+    try:
+        auto_seed_if_empty(db)
+    finally:
+        db.close()
 
 
 @app.get("/api/health")

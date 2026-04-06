@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { Upload, Database, ChevronDown, ChevronRight, FileSpreadsheet, AlertCircle } from 'lucide-react';
+import Link from 'next/link';
+import { Upload, Database, ChevronDown, ChevronRight, FileSpreadsheet, AlertCircle, FlaskConical } from 'lucide-react';
 import { DataTable, Column } from '@/components/DataTable';
 import { useToast } from '@/components/ToastProvider';
 import {
@@ -166,11 +167,29 @@ export default function DatasetsPage() {
 
       {expandedDataset && (
         <div className="card space-y-6 animate-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center gap-2 text-white">
-            <Database className="w-5 h-5 text-blue-400" />
-            <h3 className="font-semibold">
-              {expandedDataset.name} — v{expandedDataset.version} Details
-            </h3>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-2 text-white">
+              <Database className="w-5 h-5 text-blue-400" />
+              <h3 className="font-semibold">
+                {expandedDataset.name} — v{expandedDataset.version} Details
+              </h3>
+            </div>
+            <Link
+              href={`/experiments?dataset=${expandedDataset.id}`}
+              className="btn-success text-sm"
+            >
+              <FlaskConical className="w-4 h-4" />
+              Train on this dataset &rarr;
+            </Link>
+          </div>
+            <Link
+              href={`/experiments?dataset=${expandedDataset.id}`}
+              className="btn-primary text-sm"
+            >
+              <FlaskConical className="w-4 h-4" />
+              Train on this dataset &rarr;
+            </Link>
           </div>
 
           {expandedDataset.schema_info && Object.keys(expandedDataset.schema_info).length > 0 && (

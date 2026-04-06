@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Box,
   Activity,
+  Sparkles,
   Menu,
   X,
   Hexagon,
@@ -20,6 +21,7 @@ const navItems = [
   { href: '/experiments', label: 'Experiments', icon: FlaskConical },
   { href: '/registry', label: 'Model Registry', icon: Box },
   { href: '/monitoring', label: 'Monitoring', icon: Activity },
+  { href: '/playground', label: 'Playground', icon: Sparkles },
 ];
 
 export function Sidebar() {

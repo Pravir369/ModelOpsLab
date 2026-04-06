@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.training import TrainingRequest, TrainingRunListItem, TrainingRunResponse
+from app.schemas.training import SearchResult, TrainingRequest, TrainingRunListItem, TrainingRunResponse
 from app.services import training_service
 
 router = APIRouter()
@@ -19,10 +19,36 @@ def create_training_run(request: TrainingRequest, db: Session = Depends(get_db))
             model_type=request.model_type,
             hyperparameters=request.hyperparameters,
             notes=request.notes,
+            search_type=request.search_type,
+            search_space=request.search_space,
+            search_iterations=request.search_iterations,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     return run
+
+
+@router.post("/search", response_model=SearchResult, status_code=status.HTTP_200_OK)
+def search_hyperparameters(request: TrainingRequest, db: Session = Depends(get_db)):
+    if not request.search_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="search_type must be 'grid' or 'random'",
+        )
+    try:
+        result = training_service.start_search(
+            db=db,
+            dataset_version_id=request.dataset_version_id,
+            model_type=request.model_type,
+            hyperparameters=request.hyperparameters,
+            search_type=request.search_type,
+            search_space=request.search_space,
+            search_iterations=request.search_iterations,
+            notes=request.notes,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    return result
 
 
 @router.get("/", response_model=list[TrainingRunListItem])

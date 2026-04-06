@@ -1,7 +1,22 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, BarChart3, Clock, Users, AlertCircle } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Activity,
+  BarChart3,
+  Clock,
+  Users,
+  AlertCircle,
+  Sparkles,
+  Check,
+  Database,
+  FlaskConical,
+  Box,
+  ArrowRight,
+  Rocket,
+  Terminal,
+} from 'lucide-react';
 import { MetricCard, MetricCardSkeleton } from '@/components/MetricCard';
 import { AreaChartCard, BarChartCard } from '@/components/Chart';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -9,6 +24,8 @@ import {
   fetchMonitoringDashboard,
   fetchHealth,
   fetchRecentPredictions,
+  fetchDatasets,
+  fetchTrainingRuns,
   type MonitoringDashboard,
   type HealthStatus,
   type RecentPrediction,
@@ -18,21 +35,27 @@ export default function DashboardPage() {
   const [dashboard, setDashboard] = useState<MonitoringDashboard | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [predictions, setPredictions] = useState<RecentPrediction[]>([]);
+  const [datasetCount, setDatasetCount] = useState(0);
+  const [trainingRunCount, setTrainingRunCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [dashData, healthData, predData] = await Promise.allSettled([
+        const [dashData, healthData, predData, datasetsData, runsData] = await Promise.allSettled([
           fetchMonitoringDashboard(),
           fetchHealth(),
           fetchRecentPredictions(5),
+          fetchDatasets(),
+          fetchTrainingRuns(),
         ]);
 
         if (dashData.status === 'fulfilled') setDashboard(dashData.value);
         if (healthData.status === 'fulfilled') setHealth(healthData.value);
         if (predData.status === 'fulfilled') setPredictions(predData.value);
+        if (datasetsData.status === 'fulfilled') setDatasetCount(datasetsData.value.length);
+        if (runsData.status === 'fulfilled') setTrainingRunCount(runsData.value.length);
 
         if (dashData.status === 'rejected' && healthData.status === 'rejected') {
           setError('Unable to connect to API server');
@@ -68,6 +91,99 @@ export default function DashboardPage() {
       ? dashboard.churn_rate_trend.reduce((sum, d) => sum + d.churn_rate, 0) /
         dashboard.churn_rate_trend.length
       : null;
+
+  const showEmptyState = !loading && health && !health.production_model;
+
+  if (showEmptyState) {
+    const steps = [
+      {
+        num: 1,
+        title: 'Upload a dataset',
+        description: 'Start by uploading a CSV with customer data for churn prediction.',
+        icon: Database,
+        href: '/datasets',
+        btnLabel: 'Go to Datasets',
+        color: 'text-blue-400',
+        bg: 'bg-blue-500/15 border-blue-500/25',
+      },
+      {
+        num: 2,
+        title: 'Train a model',
+        description: 'Run an experiment to train a churn prediction model on your data.',
+        icon: FlaskConical,
+        href: '/experiments',
+        btnLabel: 'Go to Experiments',
+        color: 'text-cyan-400',
+        bg: 'bg-cyan-500/15 border-cyan-500/25',
+      },
+      {
+        num: 3,
+        title: 'Promote to production',
+        description: 'Register and promote your best model to start serving predictions.',
+        icon: Box,
+        href: '/registry',
+        btnLabel: 'Go to Registry',
+        color: 'text-emerald-400',
+        bg: 'bg-emerald-500/15 border-emerald-500/25',
+      },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Dashboard</h1>
+          <p className="text-sm text-slate-400 mt-1">Churn prediction model overview</p>
+        </div>
+
+        <div className="card">
+          <div className="text-center mb-8">
+            <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-cyan-400 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <Rocket className="w-8 h-8 text-white" />
+            </div>
+            <h2 className="text-xl font-bold text-white">Welcome to Model Ops Lab</h2>
+            <p className="text-sm text-slate-400 mt-1">Get started in 3 steps</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+            {steps.map((step) => {
+              const Icon = step.icon;
+              return (
+                <div key={step.num} className={`relative p-5 rounded-xl border ${step.bg}`}>
+                  <div className="flex items-center gap-3 mb-3">
+                    <span className={`flex items-center justify-center w-8 h-8 rounded-lg bg-slate-800 text-sm font-bold ${step.color}`}>
+                      {step.num}
+                    </span>
+                    <Icon className={`w-5 h-5 ${step.color}`} />
+                  </div>
+                  <h3 className="text-sm font-semibold text-white mb-1">{step.title}</h3>
+                  <p className="text-xs text-slate-400 mb-4">{step.description}</p>
+                  <Link
+                    href={step.href}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                  >
+                    {step.btnLabel}
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="bg-slate-800/60 border border-slate-700/50 rounded-lg p-4 flex items-start gap-3">
+            <Terminal className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm text-slate-300">
+                Or bootstrap sample data with the seed script:
+              </p>
+              <code className="text-xs font-mono text-blue-400 mt-1 block">
+                python -m seed.seed_data
+              </code>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

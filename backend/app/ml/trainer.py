@@ -7,7 +7,7 @@ import joblib
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, train_test_split
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
@@ -130,3 +130,83 @@ def run_training(dataset_version, hyperparameters: dict, model_type: str = "xgbo
         "mlflow_experiment_id": mlflow_experiment_id,
         "training_duration_seconds": training_duration,
     }
+
+
+def run_training_with_search(
+    dataset_version,
+    search_type: str,
+    search_space: dict,
+    search_iterations: int,
+    model_type: str = "xgboost",
+) -> dict:
+    df = pd.read_csv(dataset_version.file_path)
+    target_col = dataset_version.target_column or "Churn"
+
+    X, y = preprocess_dataframe(df, target_col=target_col)
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        df.drop(columns=["customerID", target_col], errors="ignore"),
+        y,
+        test_size=0.2,
+        stratify=y,
+        random_state=42,
+    )
+
+    X_train = X_train.copy()
+    X_test = X_test.copy()
+    X_train["TotalCharges"] = pd.to_numeric(X_train["TotalCharges"], errors="coerce").fillna(0.0)
+    X_test["TotalCharges"] = pd.to_numeric(X_test["TotalCharges"], errors="coerce").fillna(0.0)
+
+    preprocessor = build_preprocessing_pipeline(
+        pd.concat([X_train, pd.DataFrame(y_train, columns=[target_col])], axis=1)
+    )
+
+    base_params = {**DEFAULT_HYPERPARAMS}
+    if "scale_pos_weight" not in base_params:
+        neg, pos = np.bincount(y)
+        base_params["scale_pos_weight"] = float(neg / pos)
+
+    for key in search_space:
+        base_params.pop(key, None)
+
+    pipeline = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", XGBClassifier(**base_params)),
+    ])
+
+    param_grid = {f"classifier__{k}": v for k, v in search_space.items()}
+
+    if search_type == "grid":
+        searcher = GridSearchCV(
+            pipeline, param_grid, cv=3, scoring="roc_auc", n_jobs=-1, refit=False,
+        )
+    else:
+        searcher = RandomizedSearchCV(
+            pipeline, param_grid, cv=3, scoring="roc_auc",
+            n_iter=search_iterations, n_jobs=-1, refit=False, random_state=42,
+        )
+
+    logger.info("Starting %s search over %s", search_type, search_space)
+    searcher.fit(X_train, y_train)
+
+    cv_results = pd.DataFrame(searcher.cv_results_)
+    cv_results = cv_results.sort_values("rank_test_score")
+    top_results = []
+    for _, row in cv_results.head(5).iterrows():
+        params = {k.replace("classifier__", ""): v for k, v in row["params"].items()}
+        top_results.append({"params": params, "mean_score": round(float(row["mean_test_score"]), 6)})
+
+    best_params = {
+        k.replace("classifier__", ""): v
+        for k, v in searcher.best_params_.items()
+    }
+    logger.info("Best params from %s search: %s (score=%.4f)", search_type, best_params, searcher.best_score_)
+
+    result = run_training(
+        dataset_version=dataset_version,
+        hyperparameters=best_params,
+        model_type=model_type,
+    )
+    result["best_params"] = best_params
+    result["search_results"] = top_results
+    return result

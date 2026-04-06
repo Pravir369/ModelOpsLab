@@ -9,6 +9,9 @@ class TrainingRequest(BaseModel):
     model_type: str = "xgboost"
     hyperparameters: dict = {}
     notes: str | None = None
+    search_type: str | None = None  # None (single run), "grid", or "random"
+    search_space: dict | None = None  # e.g. {"n_estimators": [100, 200, 300], "max_depth": [4, 6, 8]}
+    search_iterations: int = 5  # only used for random search
 
 
 class TrainingRunResponse(BaseModel):
@@ -37,3 +40,11 @@ class TrainingRunListItem(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class SearchResult(BaseModel):
+    best_run_id: UUID
+    best_metrics: dict
+    best_hyperparameters: dict
+    total_runs: int
+    all_runs: list[TrainingRunListItem]

@@ -9,8 +9,11 @@ import {
   AlertCircle,
   GitCompare,
   X,
+  Box,
+  ArrowRight,
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { DataTable, Column } from '@/components/DataTable';
 import { StatusBadge } from '@/components/StatusBadge';
 import { BarChartCard } from '@/components/Chart';
@@ -19,6 +22,7 @@ import {
   fetchTrainingRuns,
   startTraining,
   fetchDatasets,
+  registerModel,
   type TrainingRun,
   type DatasetVersion,
 } from '@/lib/api';
@@ -40,7 +44,15 @@ export default function ExperimentsPage() {
   const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
 
+  const [registerDialogOpen, setRegisterDialogOpen] = useState(false);
+  const [registerRunId, setRegisterRunId] = useState('');
+  const [registerName, setRegisterName] = useState('churn-model');
+  const [registerReason, setRegisterReason] = useState('');
+  const [registering, setRegistering] = useState(false);
+
   const { toast } = useToast();
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
   const loadData = useCallback(async () => {
     try {
@@ -63,6 +75,14 @@ export default function ExperimentsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const dsId = searchParams.get('dataset');
+    if (dsId) {
+      setSelectedDataset(dsId);
+      setDialogOpen(true);
+    }
+  }, [searchParams]);
 
   async function handleStartTraining() {
     if (!selectedDataset) return;
@@ -96,6 +116,29 @@ export default function ExperimentsPage() {
       }
       return next;
     });
+  }
+
+  async function handleRegisterModel() {
+    if (!registerRunId) return;
+    setRegistering(true);
+    try {
+      await registerModel({
+        training_run_id: registerRunId,
+        name: registerName,
+        stage: 'development',
+        promoted_by: 'admin',
+        promotion_reason: registerReason || undefined,
+      });
+      toast('success', 'Model registered', `${registerName} registered successfully`);
+      setRegisterDialogOpen(false);
+      setRegisterRunId('');
+      setRegisterReason('');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Registration failed';
+      toast('error', 'Registration failed', message);
+    } finally {
+      setRegistering(false);
+    }
   }
 
   const expandedRun = runs.find((r) => r.id === expandedId);
@@ -337,12 +380,28 @@ export default function ExperimentsPage() {
 
       {expandedRun && (
         <div className="card space-y-6 animate-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center gap-2 text-white">
-            <FlaskConical className="w-5 h-5 text-blue-400" />
-            <h3 className="font-semibold">
-              Run {expandedRun.id.slice(0, 8)}… — Details
-            </h3>
-            <StatusBadge status={expandedRun.status} />
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-2 text-white">
+              <FlaskConical className="w-5 h-5 text-blue-400" />
+              <h3 className="font-semibold">
+                Run {expandedRun.id.slice(0, 8)}… — Details
+              </h3>
+              <StatusBadge status={expandedRun.status} />
+            </div>
+            {expandedRun.status === 'completed' && (
+              <button
+                onClick={() => {
+                  setRegisterRunId(expandedRun.id);
+                  setRegisterName('churn-model');
+                  setRegisterReason('');
+                  setRegisterDialogOpen(true);
+                }}
+                className="btn-success text-sm"
+              >
+                <Box className="w-4 h-4" />
+                Register Model
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -391,6 +450,77 @@ export default function ExperimentsPage() {
           )}
         </div>
       )}
+
+      <Dialog.Root open={registerDialogOpen} onOpenChange={setRegisterDialogOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-6">
+              <Dialog.Title className="text-lg font-semibold text-white flex items-center gap-2">
+                <Box className="w-5 h-5 text-emerald-400" />
+                Register Model
+              </Dialog.Title>
+              <Dialog.Close className="text-slate-500 hover:text-white transition-colors">
+                <X className="w-5 h-5" />
+              </Dialog.Close>
+            </div>
+
+            <div className="space-y-4">
+              <div className="bg-slate-800/60 border border-slate-700/50 rounded-lg p-3">
+                <p className="text-xs text-slate-500">Training Run</p>
+                <p className="text-sm font-mono text-white">{registerRunId.slice(0, 12)}…</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">Model Name</label>
+                <input
+                  type="text"
+                  value={registerName}
+                  onChange={(e) => setRegisterName(e.target.value)}
+                  className="input-field text-sm"
+                  placeholder="churn-model"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  Reason <span className="text-slate-500">(optional)</span>
+                </label>
+                <textarea
+                  value={registerReason}
+                  onChange={(e) => setRegisterReason(e.target.value)}
+                  placeholder="Why are you registering this model?"
+                  rows={3}
+                  className="input-field resize-none text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center gap-3 mt-6 pt-4 border-t border-slate-800">
+              <button
+                onClick={() => {
+                  setRegisterDialogOpen(false);
+                  router.push('/registry');
+                }}
+                className="text-sm text-blue-400 hover:text-blue-300 transition-colors flex items-center gap-1"
+              >
+                Go to Registry <ArrowRight className="w-3 h-3" />
+              </button>
+              <div className="flex gap-3">
+                <Dialog.Close asChild>
+                  <button className="btn-secondary">Cancel</button>
+                </Dialog.Close>
+                <button
+                  onClick={handleRegisterModel}
+                  disabled={!registerName || registering}
+                  className="btn-primary"
+                >
+                  <Box className="w-4 h-4" />
+                  {registering ? 'Registering…' : 'Register'}
+                </button>
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {showCompare && compareRuns.length === 2 && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
