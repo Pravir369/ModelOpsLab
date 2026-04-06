@@ -9,7 +9,7 @@ import {
   Users,
   AlertCircle,
   Rocket,
-  CheckCircle2,
+  Check,
   Circle,
 } from 'lucide-react';
 import { MetricCard, MetricCardSkeleton } from '@/components/MetricCard';
@@ -91,7 +91,10 @@ export default function DashboardPage() {
   const hasPredictions =
     (health?.total_predictions ?? 0) > 0 || predictions.length > 0;
   const showGettingStarted =
-    !loading && !hasProductionModel && !hasPredictions;
+    !loading &&
+    health != null &&
+    !hasProductionModel &&
+    !hasPredictions;
 
   const hasDatasets = datasetCount > 0;
   const hasTrainingRuns = trainingRunCount > 0;
@@ -128,7 +131,9 @@ export default function DashboardPage() {
                   {steps.map((step, i) => (
                     <li key={step.href} className="flex items-start gap-3">
                       {step.done ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 mt-0.5">
+                          <Check className="h-3 w-3 text-emerald-400" strokeWidth={3} />
+                        </span>
                       ) : (
                         <Circle className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" />
                       )}
