@@ -1,5 +1,18 @@
 import uuid
 
+import pytest
+
+
+def test_load_sample_telco_dataset(client):
+    resp = client.post("/api/datasets/load-sample")
+    if resp.status_code == 404:
+        pytest.skip("Bundled Telco CSV not present in this checkout")
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["name"] == "telco-churn"
+    assert data["version"] == 1
+    assert data["row_count"] > 0
+
 
 def test_upload_dataset(client, sample_csv_bytes):
     resp = client.post(

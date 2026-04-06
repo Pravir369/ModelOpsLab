@@ -4,19 +4,17 @@ import numpy as np
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.ml.preprocessing import DATASET_COLUMN_TO_API_FIELD
 from app.models.dataset import DatasetVersion
 from app.models.model_registry import RegisteredModel
 from app.models.prediction_log import PredictionLog
 from app.models.training_run import TrainingRun
 from app.schemas.monitoring import DriftReport, LatencyStats
+from app.services import registry_service
 
 
 def get_health_info(db: Session) -> dict:
-    prod_model = (
-        db.query(RegisteredModel)
-        .filter(RegisteredModel.name == "churn-model", RegisteredModel.stage == "production")
-        .first()
-    )
+    prod_model = registry_service.resolve_serving_production_model(db)
     total_predictions = db.query(func.count(PredictionLog.id)).scalar() or 0
 
     return {
@@ -62,6 +60,7 @@ def get_latency_stats(db: Session, hours: int = 24) -> LatencyStats:
 def _compute_psi(reference: np.ndarray, current: np.ndarray, bins: int = 10) -> float:
     """Population Stability Index between reference and current distributions."""
     eps = 1e-4
+    bins = max(2, min(bins, len(current)))
     breakpoints = np.linspace(
         min(reference.min(), current.min()),
         max(reference.max(), current.max()),
@@ -78,11 +77,7 @@ def _compute_psi(reference: np.ndarray, current: np.ndarray, bins: int = 10) -> 
 
 
 def get_drift_reports(db: Session) -> list[DriftReport]:
-    prod_model = (
-        db.query(RegisteredModel)
-        .filter(RegisteredModel.name == "churn-model", RegisteredModel.stage == "production")
-        .first()
-    )
+    prod_model = registry_service.resolve_serving_production_model(db)
     if not prod_model:
         return []
 
@@ -122,15 +117,19 @@ def get_drift_reports(db: Session) -> list[DriftReport]:
 
     for feature in numeric_features:
         current_values = []
+        api_field = DATASET_COLUMN_TO_API_FIELD.get(feature, feature)
         for log in recent_logs:
-            val = log.input_data.get(feature)
+            val = log.input_data.get(api_field)
+            if val is None:
+                val = log.input_data.get(feature)
             if val is not None:
                 try:
                     current_values.append(float(val))
                 except (ValueError, TypeError):
                     continue
 
-        if len(current_values) < 10:
+        n = len(current_values)
+        if n < 2:
             continue
 
         current_arr = np.array(current_values)
@@ -141,7 +140,8 @@ def get_drift_reports(db: Session) -> list[DriftReport]:
             continue
 
         reference_arr = np.random.normal(ref_mean, ref_std, size=len(current_values))
-        psi = _compute_psi(reference_arr, current_arr)
+        n_bins = min(10, max(2, n))
+        psi = _compute_psi(reference_arr, current_arr, bins=n_bins)
 
         reports.append(DriftReport(
             feature_name=feature,

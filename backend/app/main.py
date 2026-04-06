@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from app.config import settings
-from app.database import SessionLocal, init_db
+from app.database import init_db
 from app.routers import datasets, training, registry, predict, monitoring
 
 logger = logging.getLogger(__name__)
@@ -63,14 +63,6 @@ async def database_unavailable_handler(request: Request, exc: OperationalError):
 @app.on_event("startup")
 def on_startup():
     init_db()
-
-    from app.auto_seed import auto_seed_if_empty
-
-    db = SessionLocal()
-    try:
-        auto_seed_if_empty(db)
-    finally:
-        db.close()
 
 
 @app.get("/api/health")

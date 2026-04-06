@@ -15,6 +15,7 @@ import { DataTable, Column } from '@/components/DataTable';
 import { useToast } from '@/components/ToastProvider';
 import {
   fetchDatasets,
+  loadSampleTelcoDataset,
   uploadDataset,
   type DatasetVersion,
 } from '@/lib/api';
@@ -43,6 +44,20 @@ export default function DatasetsPage() {
   useEffect(() => {
     loadDatasets();
   }, []);
+
+  async function handleLoadSample() {
+    setUploading(true);
+    try {
+      await loadSampleTelcoDataset();
+      toast('success', 'Sample loaded', 'Telco Customer Churn dataset registered');
+      await loadDatasets();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load sample';
+      toast('error', 'Sample load failed', message);
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -146,7 +161,7 @@ export default function DatasetsPage() {
           <h1 className="text-2xl font-bold text-white">Datasets</h1>
           <p className="text-sm text-slate-400 mt-1">Upload and manage training datasets</p>
         </div>
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -155,6 +170,16 @@ export default function DatasetsPage() {
             onChange={handleUpload}
           />
           <button
+            type="button"
+            onClick={handleLoadSample}
+            disabled={uploading}
+            className="btn-secondary"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            {uploading ? 'Working…' : 'Load sample (Telco)'}
+          </button>
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
             className="btn-primary"
@@ -182,17 +207,29 @@ export default function DatasetsPage() {
           </div>
           <h2 className="text-lg font-semibold text-white">Upload your first dataset</h2>
           <p className="text-sm text-slate-400 mt-2 max-w-md">
-            Start by uploading a CSV file with customer data. We support the Telco Customer Churn format.
+            Upload your own CSV or load the bundled IBM Telco Customer Churn sample, then train and promote a model
+            before using the playground.
           </p>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="btn-primary mt-8"
-          >
-            <Upload className="w-4 h-4" />
-            {uploading ? 'Uploading…' : 'Upload CSV'}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3 mt-8">
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              disabled={uploading}
+              className="btn-secondary"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              {uploading ? 'Working…' : 'Load sample (Telco)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="btn-primary"
+            >
+              <Upload className="w-4 h-4" />
+              {uploading ? 'Uploading…' : 'Upload CSV'}
+            </button>
+          </div>
           <p className="text-xs text-slate-500 mt-4">Supported format: CSV with headers</p>
         </div>
       ) : (

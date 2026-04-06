@@ -1,30 +1,32 @@
 # Model Ops Lab
 
-An end-to-end MLOps platform that predicts which customers are about to cancel their subscriptions — and gives teams the tools to act on it before they leave.
+## What this is
 
-## The Problem
+**Model Ops Lab** is a small, end-to-end **MLOps demo** for **customer churn**: a web app plus API that lets you take tabular customer data (CSV), train an XGBoost model with experiment tracking, move versions through a model registry, serve churn predictions, and inspect monitoring signals (latency, drift, volume). It is built for learning and demos — FastAPI, PostgreSQL, MLflow, XGBoost, and a Next.js UI — with Docker Compose or a lighter “Postgres + native app” setup.
 
-Customer churn is the single biggest revenue leak for subscription businesses. Acquiring a new customer costs **5–25x more** than retaining an existing one, yet most companies only find out a customer has left *after* they're gone. The data to predict it — billing history, contract type, service usage, support interactions — already exists, but turning that data into a reliable, monitored prediction system is where most teams stall.
+## The problem it solves
 
-Data scientists can build a churn model in a notebook. The hard part is everything else: versioning the training data, tracking experiments, promoting models safely, serving predictions at low latency, and catching when the model starts degrading in production. That's the gap between a proof-of-concept and a system a business can actually rely on.
+**Business problem.** For subscription businesses, **churn is expensive**: replacing a customer often costs **5–25x** more than keeping one. Teams usually learn someone left **after** the fact, even though the signals (contract, tenure, charges, services, billing) already exist in the data.
 
-## What This Does
+**Technical problem.** A notebook model is not an operational system. Production needs **versioned training data**, **reproducible experiments**, **safe promotion** of model versions, a **stable prediction surface** (API/UI), and **visibility** when data or latency drifts. Model Ops Lab shows that full path in one repo so you can explain the lifecycle without hand-waving.
 
-Model Ops Lab is a **full MLOps platform** that covers the entire lifecycle — from raw CSV to production predictions with live monitoring:
+## How it works (step by step)
 
-1. **Upload & version datasets** — Immutable snapshots with auto-detected schemas and column statistics
-2. **Train models with experiment tracking** — XGBoost classifiers with hyperparameter search (grid/random), logged to MLflow
-3. **Manage model promotion** — Registry with staged rollout (development → staging → production), audit trail, one-click rollback
-4. **Serve predictions via API** — REST endpoint that returns churn probability for any customer profile, with latency tracking
-5. **Monitor in production** — Data drift detection (PSI), latency percentiles, prediction volume, churn rate trends
+Nothing runs “for you” in the background: you walk the pipeline in order so the story is obvious (especially when demoing).
 
-## Who This Is For
+1. **Register a dataset** — On **Datasets**, upload your own CSV or click **Load sample (Telco)**. That registers a versioned snapshot (schema, stats, hash). The bundled file is the [IBM Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) CSV in `backend/sample_data/` (~7k rows).
+2. **Train** — On **Experiments**, start a training run for that dataset. The backend fits an XGBoost pipeline, records metrics, and can log to MLflow.
+3. **Register the model** — From the training run, register an artifact in the **registry** with a name and stage (e.g. staging).
+4. **Promote to production** — Move a registered version to **production** when you are ready; rollback is supported if you need to revert.
+5. **Predict** — The **playground** and **`POST /api/predict`** use whichever model is in **production**. You can try arbitrary customer-shaped inputs consistent with your training columns — the point of the demo is: *the model you trained on your (or the sample) data is what serves predictions*.
+6. **Monitor (optional)** — The **monitoring** views show latency, drift (PSI-style summaries), and traffic trends. With little real traffic, run `make load` to synthesize prediction records so charts are easier to show.
 
-- **ML engineers** building internal tooling for data science teams at subscription companies (SaaS, telecom, media, fintech)
-- **Data science teams** who need to move models from Jupyter notebooks into production with proper governance
-- **Engineering leaders** evaluating what a lightweight, self-hosted MLOps stack looks like before committing to Vertex AI, SageMaker, or Databricks
+**Run it:** use **Docker Compose** when you have enough RAM, or **Postgres (and Redis if needed) in Docker + native backend/frontend** on smaller machines — see [Quick Start](#quick-start).
 
-The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) dataset (~7,000 customers from a real telecom provider) and auto-seeds on startup so you can explore the full workflow immediately. You can run everything with **Docker Compose** (best on a machine with enough RAM) or use **Postgres/Redis in Docker + native backend/frontend** if you are memory-constrained (see [Quick Start](#quick-start)).
+## Who this is for
+
+- **ML engineers** and **data scientists** who want a concrete reference for dataset → train → register → serve → monitor
+- **Engineering leaders** comparing a self-hosted, lightweight stack to managed platforms (SageMaker, Vertex, Databricks)
 
 ## How It Helps
 
@@ -68,7 +70,7 @@ The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-
 ### Developer Experience
 
 - **Prediction playground** — Interactive UI to configure customer profiles (tenure, contract type, monthly charges, services) and get instant churn predictions with probability gauges
-- **Auto-seed on startup** — Backend automatically downloads demo data, trains a model, promotes it to production, and generates synthetic predictions so the dashboard is populated out of the box
+- **Bundled sample dataset** — One-click **Load sample (Telco)** registers the IBM Telco CSV from `backend/sample_data/` (no silent training; you choose when to train and promote)
 - **Cross-page quick actions** — Register models from the experiments page, start training from datasets, one-click promote from registry
 - **Guided empty states** — Dashboard shows a setup wizard when no data exists, walking users through each step
 
@@ -100,7 +102,7 @@ Services:
 - **API Docs**: http://localhost:8000/docs
 - **MLflow UI**: http://localhost:5001
 
-The backend auto-seeds on first startup: downloads the Telco Customer Churn dataset, trains a model, promotes it to production, and generates ~200 synthetic predictions for the monitoring dashboard.
+Follow **[How it works (step by step)](#how-it-works-step-by-step)** in the UI after services are up. For monitoring charts without real traffic, optionally run `make load` to synthesize prediction records.
 
 Repository `.dockerignore` files keep build contexts small; the frontend image sets `NODE_OPTIONS` for the production build. If the frontend build fails with font or network errors inside Docker, those issues are already addressed in the current `Dockerfile` / `layout.tsx`.
 
@@ -193,6 +195,7 @@ Then restart the backend. Inside **Docker**, the Linux image already includes wh
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/datasets/` | Upload CSV dataset |
+| POST | `/api/datasets/load-sample` | Register bundled Telco Customer Churn CSV |
 | GET | `/api/datasets/` | List dataset versions |
 | GET | `/api/datasets/{id}` | Get dataset version details |
 | POST | `/api/training/` | Start training run |
@@ -208,7 +211,8 @@ Then restart the backend. Inside **Docker**, the Linux image already includes wh
 | GET | `/api/monitoring/dashboard` | Full monitoring dashboard |
 | GET | `/api/monitoring/latency` | Latency percentiles |
 | GET | `/api/monitoring/drift` | Feature drift reports (PSI) |
-| GET | `/api/health` | Health check with uptime and model status |
+| GET | `/api/health` | Liveness: `status` and process `uptime_seconds` (no database) |
+| GET | `/api/monitoring/health` | Production model name/version and total prediction count (uses database) |
 
 Full interactive docs at `/docs` (Swagger UI).
 
@@ -248,7 +252,6 @@ model-ops-lab/
 │   │   ├── main.py              # FastAPI app, startup, CORS
 │   │   ├── config.py            # Pydantic settings
 │   │   ├── database.py          # SQLAlchemy engine + session
-│   │   ├── auto_seed.py         # Auto-seed on startup
 │   │   ├── synthetic_predictions.py
 │   │   ├── models/              # SQLAlchemy ORM models
 │   │   ├── schemas/             # Pydantic request/response schemas
@@ -256,6 +259,7 @@ model-ops-lab/
 │   │   ├── services/            # Business logic layer
 │   │   └── ml/                  # ML pipeline (preprocessing, trainer, evaluator, drift, search)
 │   ├── tests/                   # pytest test suite
+│   ├── sample_data/             # Bundled Telco CSV (IBM; load via API or UI)
 │   ├── scripts/                 # Load generator, utilities
 │   ├── seed/                    # Manual seed script
 │   └── Dockerfile

@@ -48,6 +48,9 @@ _PYDANTIC_TO_DATASET_MAP = {
     "total_charges": "TotalCharges",
 }
 
+# Training data / column_stats use dataset column names; prediction logs store API (snake_case) keys.
+DATASET_COLUMN_TO_API_FIELD = {ds: py for py, ds in _PYDANTIC_TO_DATASET_MAP.items()}
+
 
 def _clean_total_charges(df: pd.DataFrame) -> pd.DataFrame:
     """Handle TotalCharges spaces → NaN → 0."""

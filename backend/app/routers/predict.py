@@ -8,6 +8,7 @@ from app.database import get_db
 from app.ml.pipeline_predict import pipeline_predict_proba
 from app.models.model_registry import RegisteredModel
 from app.models.prediction_log import PredictionLog
+from app.services import registry_service
 from app.schemas.prediction import (
     BatchPredictionInput,
     BatchPredictionResponse,
@@ -21,15 +22,11 @@ _model_cache: dict[str, object] = {}
 
 
 def _get_production_model(db: Session) -> RegisteredModel:
-    model = (
-        db.query(RegisteredModel)
-        .filter(RegisteredModel.name == "churn-model", RegisteredModel.stage == "production")
-        .first()
-    )
+    model = registry_service.resolve_serving_production_model(db)
     if not model:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No production model found for 'churn-model'",
+            detail="No model in production. Register a model and promote it to production.",
         )
     return model
 

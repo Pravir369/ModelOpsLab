@@ -8,7 +8,6 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.ml.pipeline_predict import pipeline_predict_proba
-from app.models.model_registry import RegisteredModel
 from app.models.prediction_log import PredictionLog
 
 logger = logging.getLogger(__name__)
@@ -54,11 +53,9 @@ def _random_customer_row() -> dict:
 
 
 def generate_synthetic_predictions(db: Session, count: int = 200) -> None:
-    prod_model = (
-        db.query(RegisteredModel)
-        .filter(RegisteredModel.name == "churn-model", RegisteredModel.stage == "production")
-        .first()
-    )
+    from app.services import registry_service
+
+    prod_model = registry_service.resolve_serving_production_model(db)
     if not prod_model:
         logger.info("No production model found — skipping synthetic predictions")
         return

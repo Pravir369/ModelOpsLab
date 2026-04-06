@@ -9,10 +9,8 @@ from __future__ import annotations
 import io
 import os
 import random
-import sys
 import uuid
 import warnings
-from unittest.mock import MagicMock
 
 import joblib
 import numpy as np
@@ -69,13 +67,7 @@ os.makedirs(_UPLOAD_DIR, exist_ok=True)
 os.makedirs(_MODEL_DIR, exist_ok=True)
 
 # ---------------------------------------------------------------------------
-# 3. Prevent auto_seed from running during startup
-# ---------------------------------------------------------------------------
-
-sys.modules["app.auto_seed"] = MagicMock()
-
-# ---------------------------------------------------------------------------
-# 4. Import app modules (triggers model registration on Base)
+# 3. Import app modules (triggers model registration on Base)
 # ---------------------------------------------------------------------------
 
 from app.database import Base, get_db  # noqa: E402
@@ -86,7 +78,7 @@ app.router.on_startup.clear()
 app.router.on_shutdown.clear()
 
 # ---------------------------------------------------------------------------
-# 5. Test database engine (in-memory SQLite, single connection via StaticPool)
+# 4. Test database engine (in-memory SQLite, single connection via StaticPool)
 # ---------------------------------------------------------------------------
 
 engine = create_engine(

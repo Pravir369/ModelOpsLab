@@ -163,6 +163,10 @@ export function uploadDataset(file: File): Promise<DatasetVersion> {
   return requestFormData<DatasetVersion>('/api/datasets/', formData);
 }
 
+export function loadSampleTelcoDataset(): Promise<DatasetVersion> {
+  return request<DatasetVersion>('/api/datasets/load-sample', { method: 'POST' });
+}
+
 export function fetchDatasetDetail(id: string): Promise<DatasetVersion> {
   return request<DatasetVersion>(`/api/datasets/${id}`);
 }
@@ -258,7 +262,7 @@ export function fetchDriftReports(): Promise<DriftReport[]> {
 }
 
 export function fetchHealth(): Promise<HealthStatus> {
-  return request<HealthStatus>('/api/health');
+  return request<HealthStatus>('/api/monitoring/health');
 }
 
 export function fetchRecentPredictions(limit?: number): Promise<RecentPrediction[]> {

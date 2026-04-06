@@ -71,6 +71,35 @@ def get_production_model(db: Session, model_name: str) -> RegisteredModel | None
     )
 
 
+DEFAULT_SERVING_MODEL_NAME = "churn-model"
+
+
+def resolve_serving_production_model(db: Session) -> RegisteredModel | None:
+    """Model used for /predict and monitoring when no explicit registry name is given.
+
+    Prefers ``churn-model`` in production; otherwise the most recently promoted
+    production model (any name).
+    """
+    preferred = get_production_model(db, DEFAULT_SERVING_MODEL_NAME)
+    if preferred:
+        return preferred
+    candidates = (
+        db.query(RegisteredModel)
+        .filter(RegisteredModel.stage == "production")
+        .all()
+    )
+    if not candidates:
+        return None
+
+    def _sort_key(reg: RegisteredModel) -> tuple[float, int]:
+        t = reg.promoted_at or reg.created_at
+        if t is None:
+            return (0.0, reg.version)
+        return (t.timestamp(), reg.version)
+
+    return max(candidates, key=_sort_key)
+
+
 def transition_stage(
     db: Session,
     model_id: uuid.UUID,
