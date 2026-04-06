@@ -6,54 +6,54 @@ from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
 from app.ml.evaluator import evaluate_model
-from app.ml.preprocessing import build_preprocessing_pipeline
-
-EXPECTED_KEYS = {"roc_auc", "accuracy", "precision", "recall", "f1",
-                 "confusion_matrix", "pr_auc"}
+from app.ml.preprocessing import build_preprocessing_pipeline, preprocess_dataframe
 
 
 @pytest.fixture()
-def _fitted_pipeline_and_split(sample_csv_bytes):
+def _trained_pipeline(sample_csv_bytes):
+    """Train a small pipeline and return (pipeline, X_test, y_test)."""
     df = pd.read_csv(io.BytesIO(sample_csv_bytes))
-    df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0.0)
+    _, y = preprocess_dataframe(df)
 
-    y = df["Churn"].map({"Yes": 1, "No": 0}).astype(int)
-    X = df.drop(columns=["customerID", "Churn"], errors="ignore")
+    X_raw = df.drop(columns=["customerID", "Churn"], errors="ignore").copy()
+    X_raw["TotalCharges"] = pd.to_numeric(X_raw["TotalCharges"], errors="coerce").fillna(0.0)
 
-    from sklearn.model_selection import train_test_split
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.3, stratify=y, random_state=42
+    preprocessor = build_preprocessing_pipeline(df)
+    pipeline = Pipeline(
+        [
+            ("preprocessor", preprocessor),
+            (
+                "classifier",
+                XGBClassifier(
+                    n_estimators=10,
+                    max_depth=3,
+                    random_state=42,
+                    eval_metric="logloss",
+                    use_label_encoder=False,
+                ),
+            ),
+        ]
     )
-
-    preprocessor = build_preprocessing_pipeline(
-        pd.concat([X_train, pd.DataFrame(y_train, columns=["Churn"])], axis=1)
-    )
-    pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("classifier", XGBClassifier(
-            n_estimators=10, max_depth=3, use_label_encoder=False,
-            eval_metric="logloss", random_state=42,
-        )),
-    ])
-    pipeline.fit(X_train, y_train)
-    return pipeline, X_test, y_test
+    pipeline.fit(X_raw, y)
+    return pipeline, X_raw, y
 
 
-class TestEvaluateModel:
-    def test_returns_all_metrics(self, _fitted_pipeline_and_split):
-        pipeline, X_test, y_test = _fitted_pipeline_and_split
-        metrics = evaluate_model(pipeline, X_test, y_test)
-        assert EXPECTED_KEYS == set(metrics.keys())
+def test_evaluate_model_returns_all_metrics(_trained_pipeline):
+    pipeline, X_test, y_test = _trained_pipeline
+    metrics = evaluate_model(pipeline, X_test, y_test)
+    expected_keys = {"roc_auc", "accuracy", "precision", "recall", "f1", "confusion_matrix", "pr_auc"}
+    assert expected_keys == set(metrics.keys())
 
-    def test_values_in_range(self, _fitted_pipeline_and_split):
-        pipeline, X_test, y_test = _fitted_pipeline_and_split
-        metrics = evaluate_model(pipeline, X_test, y_test)
-        for key in ("roc_auc", "accuracy", "precision", "recall", "f1", "pr_auc"):
-            assert 0.0 <= metrics[key] <= 1.0, f"{key} out of range: {metrics[key]}"
 
-    def test_confusion_matrix_shape(self, _fitted_pipeline_and_split):
-        pipeline, X_test, y_test = _fitted_pipeline_and_split
-        metrics = evaluate_model(pipeline, X_test, y_test)
-        cm = metrics["confusion_matrix"]
-        assert len(cm) == 2
-        assert all(len(row) == 2 for row in cm)
+def test_evaluate_model_values_in_range(_trained_pipeline):
+    pipeline, X_test, y_test = _trained_pipeline
+    metrics = evaluate_model(pipeline, X_test, y_test)
+    for key in ("roc_auc", "accuracy", "precision", "recall", "f1", "pr_auc"):
+        assert 0.0 <= metrics[key] <= 1.0, f"{key}={metrics[key]} out of [0, 1]"
+
+
+def test_confusion_matrix_shape(_trained_pipeline):
+    pipeline, X_test, y_test = _trained_pipeline
+    cm = evaluate_model(pipeline, X_test, y_test)["confusion_matrix"]
+    assert len(cm) == 2
+    assert all(len(row) == 2 for row in cm)

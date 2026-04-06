@@ -122,6 +122,32 @@ export default function MonitoringPage() {
         </div>
       </div>
 
+      {showMonitoringEmpty ? (
+        <div className="card">
+          <div className="flex flex-col items-center justify-center py-16 sm:py-20 text-center px-6">
+            <div className="relative mb-6">
+              <div className="absolute inset-0 bg-gradient-to-br from-blue-500/20 to-cyan-500/10 rounded-full blur-2xl scale-150" />
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl bg-slate-800/80 border border-slate-700/80">
+                <Activity className="w-10 h-10 text-blue-400" />
+              </div>
+            </div>
+            <h2 className="text-lg font-semibold text-white">Waiting for predictions</h2>
+            <p className="mt-2 max-w-md text-sm text-slate-400">
+              Once you have a production model and start making predictions, monitoring data will appear here.
+            </p>
+            {noProductionModel && (
+              <p className="mt-4 max-w-md text-sm text-slate-500">
+                No production model deployed yet.{' '}
+                <Link href="/registry" className="font-medium text-blue-400 hover:text-blue-300">
+                  Promote a model in the Registry
+                </Link>
+                .
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       <div>
         <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-3">
           Latency
@@ -251,6 +277,8 @@ export default function MonitoringPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <BarChartCard

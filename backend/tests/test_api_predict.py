@@ -1,114 +1,98 @@
 import uuid
 
-import pytest
-
+from app.models.dataset import DatasetVersion
 from app.models.model_registry import RegisteredModel
 from app.models.training_run import TrainingRun
-from app.routers.predict import _model_cache
 
 
-def _setup_production_model(db, artifact_path: str) -> str:
-    """Insert a training run + production registered model pointing to a real artifact."""
+def _setup_production_model(db, model_path: str):
+    """Insert a full chain of DB records pointing to a real model artifact."""
+    ds = DatasetVersion(
+        name="pred-test",
+        version=1,
+        file_hash="xyz",
+        file_path="/tmp/nonexistent.csv",
+        row_count=50,
+        column_count=21,
+        schema_info={"tenure": "int64"},
+        column_stats={"tenure": {"mean": 32.0, "std": 24.0}},
+        target_column="Churn",
+    )
+    db.add(ds)
+    db.flush()
+
     run = TrainingRun(
-        id=uuid.uuid4(),
-        dataset_version_id=uuid.uuid4(),
-        status="completed",
+        dataset_version_id=ds.id,
         model_type="xgboost",
         hyperparameters={"n_estimators": 10},
         metrics={"roc_auc": 0.85},
-        feature_importance={"tenure": 0.3},
-        artifact_path=artifact_path,
+        artifact_path=model_path,
+        status="completed",
     )
     db.add(run)
     db.flush()
 
     model = RegisteredModel(
-        id=uuid.uuid4(),
         training_run_id=run.id,
         name="churn-model",
         version=1,
         stage="production",
-        artifact_path=artifact_path,
-        metrics_snapshot=run.metrics,
+        artifact_path=model_path,
+        metrics_snapshot={"roc_auc": 0.85},
     )
     db.add(model)
-    db.flush()
-    return str(model.id)
+    db.commit()
+    return model
 
 
-@pytest.fixture(autouse=True)
-def _clear_model_cache():
-    """Prevent stale cached models from leaking between tests."""
-    _model_cache.clear()
-    yield
-    _model_cache.clear()
+_SAMPLE_INPUT = {
+    "gender": "Female",
+    "senior_citizen": 0,
+    "partner": "Yes",
+    "dependents": "No",
+    "tenure": 12,
+    "phone_service": "Yes",
+    "multiple_lines": "No",
+    "internet_service": "DSL",
+    "online_security": "No",
+    "online_backup": "Yes",
+    "device_protection": "No",
+    "tech_support": "No",
+    "streaming_tv": "No",
+    "streaming_movies": "No",
+    "contract": "Month-to-month",
+    "paperless_billing": "Yes",
+    "payment_method": "Electronic check",
+    "monthly_charges": 29.85,
+    "total_charges": 350.0,
+}
 
 
-class TestPredictAPI:
-    def test_predict_no_production_model(self, client):
-        resp = client.post("/api/predict/", json={})
-        assert resp.status_code == 404
+def test_predict_no_production_model(client):
+    resp = client.post("/api/predict/", json=_SAMPLE_INPUT)
+    assert resp.status_code == 404
 
-    def test_predict_success(self, client, db, trained_model_path):
-        _setup_production_model(db, trained_model_path)
 
-        resp = client.post("/api/predict/", json={
-            "gender": "Male",
-            "senior_citizen": 0,
-            "partner": "Yes",
-            "dependents": "No",
-            "tenure": 24,
-            "phone_service": "Yes",
-            "multiple_lines": "No",
-            "internet_service": "Fiber optic",
-            "online_security": "No",
-            "online_backup": "No",
-            "device_protection": "Yes",
-            "tech_support": "No",
-            "streaming_tv": "Yes",
-            "streaming_movies": "No",
-            "contract": "Month-to-month",
-            "paperless_billing": "Yes",
-            "payment_method": "Electronic check",
-            "monthly_charges": 70.35,
-            "total_charges": 1397.47,
-        })
-        assert resp.status_code == 201
-        body = resp.json()
-        assert "prediction" in body
-        assert body["prediction"] in (0, 1)
-        assert 0.0 <= body["churn_probability"] <= 1.0
-        assert body["model_name"] == "churn-model"
+def test_predict_success(client, db, trained_model_path):
+    _setup_production_model(db, trained_model_path)
 
-    def test_batch_predict(self, client, db, trained_model_path):
-        _setup_production_model(db, trained_model_path)
+    resp = client.post("/api/predict/", json=_SAMPLE_INPUT)
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "prediction" in data
+    assert data["prediction"] in (0, 1)
+    assert 0.0 <= data["churn_probability"] <= 1.0
+    assert data["model_name"] == "churn-model"
 
-        record = {
-            "gender": "Female",
-            "senior_citizen": 0,
-            "partner": "No",
-            "dependents": "No",
-            "tenure": 5,
-            "phone_service": "Yes",
-            "multiple_lines": "No",
-            "internet_service": "DSL",
-            "online_security": "Yes",
-            "online_backup": "No",
-            "device_protection": "No",
-            "tech_support": "No",
-            "streaming_tv": "No",
-            "streaming_movies": "No",
-            "contract": "One year",
-            "paperless_billing": "No",
-            "payment_method": "Mailed check",
-            "monthly_charges": 45.50,
-            "total_charges": 227.50,
-        }
 
-        resp = client.post("/api/predict/batch", json={
-            "records": [record, record, record],
-        })
-        assert resp.status_code == 201
-        body = resp.json()
-        assert body["total_records"] == 3
-        assert len(body["predictions"]) == 3
+def test_batch_predict(client, db, trained_model_path):
+    _setup_production_model(db, trained_model_path)
+
+    resp = client.post(
+        "/api/predict/batch",
+        json={"records": [_SAMPLE_INPUT, _SAMPLE_INPUT, _SAMPLE_INPUT]},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["total_records"] == 3
+    assert len(data["predictions"]) == 3

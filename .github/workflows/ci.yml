@@ -27,7 +27,6 @@ jobs:
           python -m pytest tests/ -v --tb=short
       - name: Lint check
         run: |
-          pip install ruff
           cd backend
           ruff check app/ --select E,W,F --ignore E501
 

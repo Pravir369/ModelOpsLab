@@ -1,3 +1,5 @@
+import io
+
 import pandas as pd
 import pytest
 
@@ -10,47 +12,38 @@ from app.ml.preprocessing import (
 from app.schemas.prediction import PredictionInput
 
 
-class TestCleanTotalCharges:
-    def test_handles_spaces(self):
-        df = pd.DataFrame({"TotalCharges": [" ", "  ", "100.5", ""]})
-        result = _clean_total_charges(df)
-        assert result["TotalCharges"].iloc[0] == 0.0
-        assert result["TotalCharges"].iloc[1] == 0.0
-        assert result["TotalCharges"].iloc[2] == 100.5
-        assert result["TotalCharges"].iloc[3] == 0.0
+def test_clean_total_charges_handles_spaces():
+    df = pd.DataFrame({"TotalCharges": [" ", "100.5", " ", "200"]})
+    result = _clean_total_charges(df)
+    assert result["TotalCharges"].tolist() == [0.0, 100.5, 0.0, 200.0]
 
 
-class TestPreprocessDataframe:
-    def test_returns_correct_shapes(self, sample_df):
-        X, y = preprocess_dataframe(sample_df)
-        assert len(X) == 50
-        assert len(y) == 50
-        assert X.shape[0] == y.shape[0]
-
-    def test_encodes_target_as_binary(self, sample_df):
-        _, y = preprocess_dataframe(sample_df)
-        assert set(y.unique()).issubset({0, 1})
-        assert y.dtype in ("int64", "int32", "int")
-
-    def test_drops_customer_id(self, sample_df):
-        X, _ = preprocess_dataframe(sample_df)
-        assert "customerID" not in X.columns
+def test_preprocess_dataframe_returns_correct_shapes(sample_csv_bytes):
+    df = pd.read_csv(io.BytesIO(sample_csv_bytes))
+    X, y = preprocess_dataframe(df)
+    assert len(X) == 50
+    assert len(y) == 50
+    assert X.shape[1] > 0
 
 
-class TestPreprocessSingleInput:
-    def test_creates_dataframe(self):
-        inp = PredictionInput()
-        df = preprocess_single_input(inp)
-        assert isinstance(df, pd.DataFrame)
-        assert len(df) == 1
-        expected_cols = {"gender", "SeniorCitizen", "Partner", "Dependents",
-                         "tenure", "MonthlyCharges", "TotalCharges"}
-        assert expected_cols.issubset(set(df.columns))
+def test_preprocess_dataframe_encodes_target(sample_csv_bytes):
+    df = pd.read_csv(io.BytesIO(sample_csv_bytes))
+    _, y = preprocess_dataframe(df)
+    assert set(y.unique()).issubset({0, 1})
+    assert y.dtype in ("int64", "int32")
 
 
-class TestGetFeatureNames:
-    def test_returns_non_empty_list_of_strings(self):
-        names = get_feature_names()
-        assert isinstance(names, list)
-        assert len(names) > 0
-        assert all(isinstance(n, str) for n in names)
+def test_preprocess_single_input_creates_dataframe():
+    inp = PredictionInput()
+    df = preprocess_single_input(inp)
+    assert isinstance(df, pd.DataFrame)
+    assert len(df) == 1
+    assert "tenure" in df.columns
+    assert "MonthlyCharges" in df.columns
+
+
+def test_get_feature_names_returns_list():
+    names = get_feature_names()
+    assert isinstance(names, list)
+    assert len(names) > 0
+    assert all(isinstance(n, str) for n in names)

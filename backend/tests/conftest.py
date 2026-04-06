@@ -1,93 +1,138 @@
-"""Shared test fixtures for the Model Ops Lab backend test suite.
+"""Shared test fixtures for the Model Ops Lab backend.
 
-Patches PostgreSQL-specific column types (JSONB, UUID) so that all SQLAlchemy
-models work transparently with an in-memory SQLite database.
+Patches PostgreSQL-specific column types (JSONB, UUID) so the full ORM model
+layer works against an in-memory SQLite database.
 """
+
+from __future__ import annotations
+
 import io
 import os
 import random
+import sys
 import uuid
+import warnings
+from unittest.mock import MagicMock
 
 import joblib
 import numpy as np
 import pandas as pd
 import pytest
-from sqlalchemy import JSON, String, create_engine, event
+from sqlalchemy import JSON, String, TypeDecorator, create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module="xgboost")
 
 # ---------------------------------------------------------------------------
-# Patch PostgreSQL dialect types BEFORE any model module is imported
+# 1. Patch PostgreSQL-specific types BEFORE any app model import
 # ---------------------------------------------------------------------------
-import sqlalchemy.dialects.postgresql as _pg
+
+class _SQLiteUUID(TypeDecorator):
+    """Store Python uuid.UUID as a 36-char string in SQLite."""
+
+    impl = String
+    cache_ok = True
+
+    def __init__(self, as_uuid: bool = False, **kw):
+        self.as_uuid = as_uuid
+        super().__init__()
+
+    def process_bind_param(self, value, dialect):
+        if value is not None:
+            return str(value)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is not None:
+            return uuid.UUID(str(value))
+        return value
+
+
+import sqlalchemy.dialects.postgresql as _pg  # noqa: E402
 
 _pg.JSONB = JSON  # type: ignore[attr-defined]
-_OrigUUID = _pg.UUID
+_pg.UUID = _SQLiteUUID  # type: ignore[attr-defined]
 
+# ---------------------------------------------------------------------------
+# 2. Patch settings to use temp directories
+# ---------------------------------------------------------------------------
 
-class _SQLiteUUID(String):
-    """Store UUIDs as 36-char strings in SQLite."""
+from app.config import settings  # noqa: E402
 
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("as_uuid", None)
-        super().__init__(length=36)
+_UPLOAD_DIR = os.path.join(os.path.dirname(__file__), ".tmp_uploads")
+_MODEL_DIR = os.path.join(os.path.dirname(__file__), ".tmp_models")
+settings.UPLOAD_DIR = _UPLOAD_DIR
+settings.MODEL_ARTIFACT_DIR = _MODEL_DIR
+os.makedirs(_UPLOAD_DIR, exist_ok=True)
+os.makedirs(_MODEL_DIR, exist_ok=True)
 
+# ---------------------------------------------------------------------------
+# 3. Prevent auto_seed from running during startup
+# ---------------------------------------------------------------------------
 
-_pg.UUID = _SQLiteUUID  # type: ignore[attr-defined,misc]
+sys.modules["app.auto_seed"] = MagicMock()
 
-# Now it's safe to import application code ---------------------------------
+# ---------------------------------------------------------------------------
+# 4. Import app modules (triggers model registration on Base)
+# ---------------------------------------------------------------------------
+
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
-
 from fastapi.testclient import TestClient  # noqa: E402
 
+app.router.on_startup.clear()
+app.router.on_shutdown.clear()
+
 # ---------------------------------------------------------------------------
-# Database engine / session for tests
+# 5. Test database engine (in-memory SQLite, single connection via StaticPool)
 # ---------------------------------------------------------------------------
-SQLALCHEMY_TEST_URL = "sqlite:///./test.db"
 
 engine = create_engine(
-    SQLALCHEMY_TEST_URL, connect_args={"check_same_thread": False}
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-
-@event.listens_for(engine, "connect")
-def _set_sqlite_pragma(dbapi_conn, connection_record):
-    cursor = dbapi_conn.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.close()
-
+Base.metadata.create_all(bind=engine)
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
-@pytest.fixture(scope="session", autouse=True)
-def _create_tables():
-    Base.metadata.create_all(bind=engine)
+
+@pytest.fixture(autouse=True)
+def _clean_tables():
+    """Wipe every table and the prediction model cache before each test."""
+    from app.routers.predict import _model_cache
+
+    _model_cache.clear()
+    with engine.begin() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
     yield
-    Base.metadata.drop_all(bind=engine)
-    if os.path.exists("./test.db"):
-        os.remove("./test.db")
 
 
 @pytest.fixture()
 def db():
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = TestingSessionLocal(bind=connection)
-    yield session
-    session.close()
-    transaction.rollback()
-    connection.close()
+    """Yield a fresh SQLAlchemy session, closed after the test."""
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
 
 
 @pytest.fixture()
 def client(db):
-    def _override_get_db():
+    """FastAPI TestClient wired to the test database session."""
+
+    def _override():
         yield db
 
-    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_db] = _override
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -95,48 +140,48 @@ def client(db):
 
 @pytest.fixture()
 def sample_csv_bytes() -> bytes:
-    """Generate a 50-row synthetic Telco Churn CSV with realistic values."""
+    """Generate a 50-row synthetic Telco Churn CSV with realistic values.
+
+    Includes two rows where TotalCharges is a space (edge-case for cleaning).
+    """
     rng = random.Random(42)
-
-    rows = []
+    rows: list[dict] = []
     for i in range(50):
-        tenure = rng.randint(0, 72)
-        monthly = round(rng.uniform(18.0, 118.0), 2)
-
-        # Introduce a few space-only TotalCharges to test edge-case cleaning
-        if i % 15 == 0:
-            total_charges = " "
-        else:
-            total_charges = str(round(tenure * monthly + rng.uniform(-50, 50), 2))
-
-        rows.append({
-            "customerID": f"CUST-{i:04d}",
-            "gender": rng.choice(["Male", "Female"]),
-            "SeniorCitizen": rng.choice([0, 1]),
-            "Partner": rng.choice(["Yes", "No"]),
-            "Dependents": rng.choice(["Yes", "No"]),
-            "tenure": tenure,
-            "PhoneService": rng.choice(["Yes", "No"]),
-            "MultipleLines": rng.choice(["Yes", "No", "No phone service"]),
-            "InternetService": rng.choice(["DSL", "Fiber optic", "No"]),
-            "OnlineSecurity": rng.choice(["Yes", "No", "No internet service"]),
-            "OnlineBackup": rng.choice(["Yes", "No", "No internet service"]),
-            "DeviceProtection": rng.choice(["Yes", "No", "No internet service"]),
-            "TechSupport": rng.choice(["Yes", "No", "No internet service"]),
-            "StreamingTV": rng.choice(["Yes", "No", "No internet service"]),
-            "StreamingMovies": rng.choice(["Yes", "No", "No internet service"]),
-            "Contract": rng.choice(["Month-to-month", "One year", "Two year"]),
-            "PaperlessBilling": rng.choice(["Yes", "No"]),
-            "PaymentMethod": rng.choice([
-                "Electronic check",
-                "Mailed check",
-                "Bank transfer (automatic)",
-                "Credit card (automatic)",
-            ]),
-            "MonthlyCharges": monthly,
-            "TotalCharges": total_charges,
-            "Churn": rng.choice(["Yes", "No"]),
-        })
+        total = round(rng.uniform(18.0, 8000.0), 2)
+        total_str = " " if i in (0, 25) else str(total)
+        churn = "Yes" if i < 18 else "No"
+        rows.append(
+            {
+                "customerID": f"CUST-{i:04d}",
+                "gender": rng.choice(["Male", "Female"]),
+                "SeniorCitizen": rng.choice([0, 1]),
+                "Partner": rng.choice(["Yes", "No"]),
+                "Dependents": rng.choice(["Yes", "No"]),
+                "tenure": rng.randint(0, 72),
+                "PhoneService": rng.choice(["Yes", "No"]),
+                "MultipleLines": rng.choice(["Yes", "No", "No phone service"]),
+                "InternetService": rng.choice(["DSL", "Fiber optic", "No"]),
+                "OnlineSecurity": rng.choice(["Yes", "No", "No internet service"]),
+                "OnlineBackup": rng.choice(["Yes", "No", "No internet service"]),
+                "DeviceProtection": rng.choice(["Yes", "No", "No internet service"]),
+                "TechSupport": rng.choice(["Yes", "No", "No internet service"]),
+                "StreamingTV": rng.choice(["Yes", "No", "No internet service"]),
+                "StreamingMovies": rng.choice(["Yes", "No", "No internet service"]),
+                "Contract": rng.choice(["Month-to-month", "One year", "Two year"]),
+                "PaperlessBilling": rng.choice(["Yes", "No"]),
+                "PaymentMethod": rng.choice(
+                    [
+                        "Electronic check",
+                        "Mailed check",
+                        "Bank transfer (automatic)",
+                        "Credit card (automatic)",
+                    ]
+                ),
+                "MonthlyCharges": round(rng.uniform(18.0, 120.0), 2),
+                "TotalCharges": total_str,
+                "Churn": churn,
+            }
+        )
 
     df = pd.DataFrame(rows)
     buf = io.BytesIO()
@@ -145,37 +190,36 @@ def sample_csv_bytes() -> bytes:
 
 
 @pytest.fixture()
-def sample_df(sample_csv_bytes) -> pd.DataFrame:
-    return pd.read_csv(io.BytesIO(sample_csv_bytes))
-
-
-@pytest.fixture()
-def trained_model_path(sample_csv_bytes, tmp_path):
-    """Train a real mini XGBoost pipeline on the sample data and persist it."""
-    from app.ml.preprocessing import build_preprocessing_pipeline
+def trained_model_path(sample_csv_bytes: bytes, tmp_path) -> str:
+    """Train a real mini XGBoost pipeline on the sample CSV and persist it."""
     from sklearn.pipeline import Pipeline
     from xgboost import XGBClassifier
 
-    df = pd.read_csv(io.BytesIO(sample_csv_bytes))
-    df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0.0)
+    from app.ml.preprocessing import build_preprocessing_pipeline, preprocess_dataframe
 
-    target_col = "Churn"
-    y = df[target_col].map({"Yes": 1, "No": 0}).astype(int)
-    X = df.drop(columns=["customerID", target_col], errors="ignore")
+    df = pd.read_csv(io.BytesIO(sample_csv_bytes))
+    _, y = preprocess_dataframe(df)
+
+    X_raw = df.drop(columns=["customerID", "Churn"], errors="ignore").copy()
+    X_raw["TotalCharges"] = pd.to_numeric(X_raw["TotalCharges"], errors="coerce").fillna(0.0)
 
     preprocessor = build_preprocessing_pipeline(df)
-    pipeline = Pipeline([
-        ("preprocessor", preprocessor),
-        ("classifier", XGBClassifier(
-            n_estimators=10,
-            max_depth=3,
-            learning_rate=0.3,
-            use_label_encoder=False,
-            eval_metric="logloss",
-            random_state=42,
-        )),
-    ])
-    pipeline.fit(X, y)
+    pipeline = Pipeline(
+        [
+            ("preprocessor", preprocessor),
+            (
+                "classifier",
+                XGBClassifier(
+                    n_estimators=10,
+                    max_depth=3,
+                    random_state=42,
+                    eval_metric="logloss",
+                    use_label_encoder=False,
+                ),
+            ),
+        ]
+    )
+    pipeline.fit(X_raw, y)
 
     model_path = str(tmp_path / "test_model.joblib")
     joblib.dump(pipeline, model_path)

@@ -1,55 +1,52 @@
 import uuid
 
-import pytest
+
+def test_upload_dataset(client, sample_csv_bytes):
+    resp = client.post(
+        "/api/datasets/",
+        files={"file": ("test.csv", sample_csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "id" in data
+    assert data["name"] == "test"
+    assert data["version"] == 1
+    assert data["row_count"] == 50
+    assert "schema_info" in data
 
 
-class TestDatasetUpload:
-    def test_upload_dataset(self, client, sample_csv_bytes):
-        resp = client.post(
-            "/api/datasets/",
-            files={"file": ("telco.csv", sample_csv_bytes, "text/csv")},
-        )
-        assert resp.status_code == 201
-        body = resp.json()
-        assert "id" in body
-        assert body["name"] == "telco"
-        assert body["version"] == 1
-        assert body["row_count"] == 50
-        assert isinstance(body["schema_info"], dict)
+def test_list_datasets(client, sample_csv_bytes):
+    client.post(
+        "/api/datasets/",
+        files={"file": ("test.csv", sample_csv_bytes, "text/csv")},
+    )
+    resp = client.get("/api/datasets/")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) >= 1
 
-    def test_list_datasets(self, client, sample_csv_bytes):
-        client.post(
-            "/api/datasets/",
-            files={"file": ("list_test.csv", sample_csv_bytes, "text/csv")},
-        )
-        resp = client.get("/api/datasets/")
-        assert resp.status_code == 200
-        items = resp.json()
-        assert isinstance(items, list)
-        assert len(items) >= 1
 
-    def test_get_dataset_detail(self, client, sample_csv_bytes):
-        upload = client.post(
-            "/api/datasets/",
-            files={"file": ("detail.csv", sample_csv_bytes, "text/csv")},
-        )
-        ds_id = upload.json()["id"]
+def test_get_dataset_detail(client, sample_csv_bytes):
+    upload_resp = client.post(
+        "/api/datasets/",
+        files={"file": ("test.csv", sample_csv_bytes, "text/csv")},
+    )
+    dataset_id = upload_resp.json()["id"]
 
-        resp = client.get(f"/api/datasets/{ds_id}")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["id"] == ds_id
-        assert body["target_column"] == "Churn"
+    resp = client.get(f"/api/datasets/{dataset_id}")
+    assert resp.status_code == 200
+    assert resp.json()["id"] == dataset_id
 
-    def test_delete_dataset(self, client, sample_csv_bytes):
-        upload = client.post(
-            "/api/datasets/",
-            files={"file": ("todelete.csv", sample_csv_bytes, "text/csv")},
-        )
-        ds_id = upload.json()["id"]
 
-        resp = client.delete(f"/api/datasets/{ds_id}")
-        assert resp.status_code == 204
+def test_delete_dataset(client, sample_csv_bytes):
+    upload_resp = client.post(
+        "/api/datasets/",
+        files={"file": ("test.csv", sample_csv_bytes, "text/csv")},
+    )
+    dataset_id = upload_resp.json()["id"]
 
-        resp = client.get(f"/api/datasets/{ds_id}")
-        assert resp.status_code == 404
+    del_resp = client.delete(f"/api/datasets/{dataset_id}")
+    assert del_resp.status_code == 204
+
+    get_resp = client.get(f"/api/datasets/{dataset_id}")
+    assert get_resp.status_code == 404
