@@ -1,0 +1,132 @@
+import logging
+import time
+import uuid
+from pathlib import Path
+
+import joblib
+import mlflow
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from xgboost import XGBClassifier
+
+from app.config import settings
+from app.ml.evaluator import evaluate_model
+from app.ml.preprocessing import (
+    build_preprocessing_pipeline,
+    get_feature_names,
+    preprocess_dataframe,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_HYPERPARAMS = {
+    "n_estimators": 200,
+    "max_depth": 6,
+    "learning_rate": 0.1,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "eval_metric": "logloss",
+    "use_label_encoder": False,
+    "random_state": 42,
+}
+
+
+def run_training(dataset_version, hyperparameters: dict, model_type: str = "xgboost") -> dict:
+    start_time = time.time()
+    run_uuid = uuid.uuid4().hex[:12]
+
+    # --- Load data ---
+    df = pd.read_csv(dataset_version.file_path)
+    target_col = dataset_version.target_column or "Churn"
+
+    X, y = preprocess_dataframe(df, target_col=target_col)
+
+    # --- Train / test split ---
+    X_train, X_test, y_train, y_test = train_test_split(
+        df.drop(columns=["customerID", target_col], errors="ignore"),
+        y,
+        test_size=0.2,
+        stratify=y,
+        random_state=42,
+    )
+
+    # --- Merge hyperparams with defaults ---
+    params = {**DEFAULT_HYPERPARAMS, **hyperparameters}
+
+    # Auto-compute scale_pos_weight from class imbalance if not explicitly set
+    if "scale_pos_weight" not in params:
+        neg, pos = np.bincount(y)
+        params["scale_pos_weight"] = float(neg / pos)
+
+    # --- Build sklearn pipeline ---
+    preprocessor = build_preprocessing_pipeline(
+        pd.concat([X_train, pd.DataFrame(y_train, columns=[target_col])], axis=1)
+    )
+    pipeline = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", XGBClassifier(**params)),
+    ])
+
+    # Clean TotalCharges on the raw splits before fitting
+    X_train = X_train.copy()
+    X_test = X_test.copy()
+    X_train["TotalCharges"] = pd.to_numeric(X_train["TotalCharges"], errors="coerce").fillna(0.0)
+    X_test["TotalCharges"] = pd.to_numeric(X_test["TotalCharges"], errors="coerce").fillna(0.0)
+
+    pipeline.fit(X_train, y_train)
+
+    # --- Evaluate ---
+    metrics = evaluate_model(pipeline, X_test, y_test)
+
+    # --- Feature importance ---
+    classifier = pipeline.named_steps["classifier"]
+    importance_values = classifier.feature_importances_
+    transformed_names = preprocessor.get_feature_names_out().tolist()
+    feature_importance = dict(zip(transformed_names, [round(float(v), 6) for v in importance_values]))
+
+    # --- Save artifact ---
+    artifact_dir = Path(settings.MODEL_ARTIFACT_DIR)
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    artifact_filename = f"{dataset_version.id}_{run_uuid}.joblib"
+    artifact_path = str(artifact_dir / artifact_filename)
+    joblib.dump(pipeline, artifact_path)
+
+    training_duration = round(time.time() - start_time, 2)
+
+    # --- MLflow logging ---
+    mlflow_run_id = None
+    mlflow_experiment_id = None
+    try:
+        mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
+        experiment_name = f"churn-{dataset_version.name}"
+        mlflow.set_experiment(experiment_name)
+
+        with mlflow.start_run() as run:
+            mlflow.log_params(params)
+            mlflow.log_metrics({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
+            mlflow.log_artifact(artifact_path)
+
+            importance_df = pd.DataFrame(
+                list(feature_importance.items()), columns=["feature", "importance"]
+            ).sort_values("importance", ascending=False)
+            importance_path = artifact_dir / f"{run_uuid}_feature_importance.csv"
+            importance_df.to_csv(importance_path, index=False)
+            mlflow.log_artifact(str(importance_path))
+
+            mlflow_run_id = run.info.run_id
+            mlflow_experiment_id = run.info.experiment_id
+
+            logger.info("MLflow run logged: %s", mlflow_run_id)
+    except Exception:
+        logger.warning("MLflow logging failed – training results are still valid", exc_info=True)
+
+    return {
+        "metrics": metrics,
+        "feature_importance": feature_importance,
+        "artifact_path": artifact_path,
+        "mlflow_run_id": mlflow_run_id,
+        "mlflow_experiment_id": mlflow_experiment_id,
+        "training_duration_seconds": training_duration,
+    }
