@@ -1,6 +1,40 @@
 # Model Ops Lab
 
-End-to-end MLOps platform for **subscription churn prediction**. Upload datasets, train XGBoost models with hyperparameter search, manage a model registry with staged promotion, serve predictions via API, and monitor latency + data drift — all from one dashboard.
+An end-to-end MLOps platform that predicts which customers are about to cancel their subscriptions — and gives teams the tools to act on it before they leave.
+
+## The Problem
+
+Customer churn is the single biggest revenue leak for subscription businesses. Acquiring a new customer costs **5–25x more** than retaining an existing one, yet most companies only find out a customer has left *after* they're gone. The data to predict it — billing history, contract type, service usage, support interactions — already exists, but turning that data into a reliable, monitored prediction system is where most teams stall.
+
+Data scientists can build a churn model in a notebook. The hard part is everything else: versioning the training data, tracking experiments, promoting models safely, serving predictions at low latency, and catching when the model starts degrading in production. That's the gap between a proof-of-concept and a system a business can actually rely on.
+
+## What This Does
+
+Model Ops Lab is a **full MLOps platform** that covers the entire lifecycle — from raw CSV to production predictions with live monitoring:
+
+1. **Upload & version datasets** — Immutable snapshots with auto-detected schemas and column statistics
+2. **Train models with experiment tracking** — XGBoost classifiers with hyperparameter search (grid/random), logged to MLflow
+3. **Manage model promotion** — Registry with staged rollout (development → staging → production), audit trail, one-click rollback
+4. **Serve predictions via API** — REST endpoint that returns churn probability for any customer profile, with latency tracking
+5. **Monitor in production** — Data drift detection (PSI), latency percentiles, prediction volume, churn rate trends
+
+## Who This Is For
+
+- **ML engineers** building internal tooling for data science teams at subscription companies (SaaS, telecom, media, fintech)
+- **Data science teams** who need to move models from Jupyter notebooks into production with proper governance
+- **Engineering leaders** evaluating what a lightweight, self-hosted MLOps stack looks like before committing to Vertex AI, SageMaker, or Databricks
+
+The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) dataset (~7,000 customers from a real telecom provider) and auto-seeds on startup so you can explore the full workflow immediately — no setup required beyond `make docker`.
+
+## How It Helps
+
+| Without Model Ops Lab | With Model Ops Lab |
+|---|---|
+| Model lives in a notebook — no one knows which version is running | Every model version is registered with metrics, lineage, and promotion history |
+| Retraining overwrites the old model with no way back | One-click rollback to any previous production model |
+| No idea if predictions are still accurate after 3 months | PSI drift detection flags when incoming data diverges from training data |
+| Customer churns, team finds out from a billing report | API returns churn probability in real-time — team can intervene while there's still time |
+| "It works on my machine" | Dockerized, tested, CI pipeline, `make docker` and it runs |
 
 ## Architecture
 
@@ -178,12 +212,17 @@ model-ops-lab/
 └── README.md
 ```
 
-## Limitations & Honest Notes
+## Design Decisions & Trade-offs
 
-- Drift detection synthesizes reference distributions from stored summary stats (mean/std) since we don't persist the full training feature distributions. This is an approximation.
-- Training runs synchronously (no background workers in v1). Large datasets will block the request.
-- Auth is not implemented — this is a portfolio demo, not a production SaaS.
-- The MLflow integration is best-effort: if MLflow is down, training still succeeds and logs a warning.
+These are intentional scoping decisions, not oversights — each one has a clear path to production if needed:
+
+| Decision | Why | Production path |
+|----------|-----|-----------------|
+| **Synchronous training** | Keeps the architecture simple and debuggable for a single-user platform | Add Celery workers + Redis task queue for async training with progress callbacks |
+| **Approximate drift detection** | PSI computed from stored summary stats (mean/std) rather than full training distributions | Persist reference distributions at training time for exact PSI computation |
+| **No authentication** | This is a portfolio demo, not a multi-tenant SaaS | Add OAuth2/JWT middleware — FastAPI has first-class support |
+| **Best-effort MLflow** | Training should never fail because a tracking server is down | Add retry logic and local fallback logging |
+| **Single model type** | XGBoost is the right default for tabular churn data | Abstract the trainer interface to support LightGBM, CatBoost, or sklearn models |
 
 ## License
 
