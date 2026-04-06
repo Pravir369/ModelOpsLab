@@ -24,7 +24,7 @@ Model Ops Lab is a **full MLOps platform** that covers the entire lifecycle — 
 - **Data science teams** who need to move models from Jupyter notebooks into production with proper governance
 - **Engineering leaders** evaluating what a lightweight, self-hosted MLOps stack looks like before committing to Vertex AI, SageMaker, or Databricks
 
-The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) dataset (~7,000 customers from a real telecom provider) and auto-seeds on startup so you can explore the full workflow immediately — no setup required beyond `make docker`.
+The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-customer-churn-on-icp4d) dataset (~7,000 customers from a real telecom provider) and auto-seeds on startup so you can explore the full workflow immediately. You can run everything with **Docker Compose** (best on a machine with enough RAM) or use **Postgres/Redis in Docker + native backend/frontend** if you are memory-constrained (see [Quick Start](#quick-start)).
 
 ## How It Helps
 
@@ -34,7 +34,7 @@ The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-
 | Retraining overwrites the old model with no way back | One-click rollback to any previous production model |
 | No idea if predictions are still accurate after 3 months | PSI drift detection flags when incoming data diverges from training data |
 | Customer churns, team finds out from a billing report | API returns churn probability in real-time — team can intervene while there's still time |
-| "It works on my machine" | Dockerized, tested, CI pipeline, `make docker` and it runs |
+| "It works on my machine" | Docker Compose for full stack, or Postgres/Redis + native app on low-RAM laptops; CI in GitHub Actions |
 
 ## Architecture
 
@@ -80,13 +80,21 @@ The platform ships with the [Telco Customer Churn](https://github.com/IBM/telco-
 
 ## Quick Start
 
-### With Docker Compose (recommended)
+### Option A — Full stack with Docker Compose
+
+**Yes, this still works** on any machine where Docker has enough resources. The `Dockerfile`s, `docker-compose.yml`, and `make docker` target are unchanged; the project also supports a **local hybrid** below mainly so laptops with **~8 GB RAM** can develop without building all images at once.
+
+**Docker Desktop resources (important):** Building and running **frontend + backend + Postgres + Redis + MLflow** together needs substantial memory. As a rough guide:
+
+- **12–16 GB+ system RAM**, Docker allocated **6 GB+** — comfortable for `make docker` and day-to-day use.
+- **8 GB RAM** — `docker compose build` often hangs or the OS kills processes; use [Option B](#option-b--local-hybrid-postgresredis--native-app) instead, or raise Docker’s memory limit as high as your machine allows and build when nothing else is running.
 
 ```bash
 make docker
 ```
 
 Services:
+
 - **Frontend**: http://localhost:3000
 - **Backend API**: http://localhost:8000
 - **API Docs**: http://localhost:8000/docs
@@ -94,11 +102,52 @@ Services:
 
 The backend auto-seeds on first startup: downloads the Telco Customer Churn dataset, trains a model, promotes it to production, and generates ~200 synthetic predictions for the monitoring dashboard.
 
-### Local development (without Docker)
+Repository `.dockerignore` files keep build contexts small; the frontend image sets `NODE_OPTIONS` for the production build. If the frontend build fails with font or network errors inside Docker, those issues are already addressed in the current `Dockerfile` / `layout.tsx`.
+
+### Option B — Local hybrid (Postgres/Redis + native app)
+
+Use this when you want the real stack but **avoid heavy Docker builds** (typical on 8 GB MacBooks):
+
+1. **Start only Postgres and Redis** (small images, no project build):
+
+   ```bash
+   docker run -d --name mol-postgres -p 5432:5432 \
+     -e POSTGRES_DB=modelopslab -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+     postgres:15-alpine
+
+   docker run -d --name mol-redis -p 6379:6379 redis:7-alpine
+   ```
+
+2. **Configure the backend** — in `backend/.env`, set:
+
+   ```env
+   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/modelopslab
+   ```
+
+   (`REDIS_URL` can stay `redis://localhost:6379/0` if you use Redis-backed features.)
+
+3. **Run the API from the `backend/` directory** (so imports and data paths resolve correctly):
+
+   ```bash
+   cd backend && source .venv/bin/activate   # after make setup or pip install -r requirements.txt
+   uvicorn app.main:app --reload --port 8000
+   ```
+
+4. **Run the frontend:**
+
+   ```bash
+   cd frontend && npm run dev
+   ```
+
+5. Open **http://localhost:3000**. Ensure Docker Desktop is running so the `mol-postgres` / `mol-redis` containers are up.
+
+### Option C — `make dev` (same as hybrid, scripted)
+
+After Postgres and Redis are running and `.env` matches your database URL:
 
 ```bash
 make setup   # Install backend + frontend dependencies
-make dev     # Start backend (:8000) and frontend (:3000) concurrently
+make dev     # Backend :8000 + frontend :3000 (from repo root)
 ```
 
 Or individually:
@@ -107,6 +156,16 @@ Or individually:
 make backend   # Backend only
 make frontend  # Frontend only
 ```
+
+### macOS: XGBoost requires OpenMP (`libomp`)
+
+If training fails with an error about **`libxgboost.dylib`** / **`libomp.dylib`** / **`Library not loaded`**, install OpenMP once:
+
+```bash
+brew install libomp
+```
+
+Then restart the backend. Inside **Docker**, the Linux image already includes what XGBoost needs; this applies to **native Python on macOS** (Option B/C).
 
 ### Available make targets
 
